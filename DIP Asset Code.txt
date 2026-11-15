@@ -1,0 +1,780 @@
+/**************************************************************
+ * DIP Asset (Digital Inventory & Property Management System) — ระบบบริหารจัดการพัสดุและครุภัณฑ์ (หลายหน่วยงาน)
+ * Powered by AofByte · LEARN • CREATE • GROW
+ * BACKEND — Code.gs
+ * โครงเดียวกับ DIP Stock: ล็อกอิน PIN · แยกข้อมูลตาม org_id · Audit log · Lock
+ * ติดตั้ง: สร้างโปรเจกต์จาก Google Sheet (Extensions > Apps Script) → วางไฟล์นี้ → รัน setupOnce() 1 ครั้ง
+ **************************************************************/
+const PROP = PropertiesService.getScriptProperties();
+const CACHE = CacheService.getScriptCache();
+const DB_KEY = 'DATABASE_ID';
+const APP_NAME = 'DIP Asset — ระบบบริหารจัดการพัสดุและครุภัณฑ์';
+const TZ = 'Asia/Bangkok';
+const SESSION_TTL_SEC = 6 * 60 * 60; // CacheService เก็บได้สูงสุด 6 ชม.
+const CACHE_TTL_SEC = 60;
+const IDEMPOTENCY_TTL_SEC = 20 * 60;
+const DEP_CUTOFF_DAY = 15; // ซื้อหลังวันที่ 15 เริ่มคิดค่าเสื่อมเดือนถัดไป (สมมติฐาน — ตรวจสอบกับงานพัสดุ)
+const ROLES = { STAFF: 'staff', ORG_ADMIN: 'org_admin', CENTRAL_ADMIN: 'central_admin' };
+const ASSET_STATUSES = ['ปกติ', 'ยืม', 'ชำรุด', 'เสื่อมสภาพ', 'สูญหาย', 'จำหน่ายแล้ว'];
+
+/* ============================ SCHEMA ================================= */
+const SCHEMA = {
+  Organizations: ['org_id', 'org_code', 'org_name', 'org_short', 'org_address', 'head_name', 'head_position',
+    'inspector_name', 'inspector_position', 'preparer_name', 'preparer_position', 'parent_org', 'template_id',
+    'status', 'created_at', 'deleted_at'],
+  Users: ['id', 'org_id', 'username', 'full_name', 'position', 'role', 'pin_hash', 'must_change_pin',
+    'status', 'created_at', 'last_login', 'deleted_at'],
+  Assets: ['id', 'org_id', 'asset_no', 'gf_code', 'name', 'qty', 'unit', 'acquire_text', 'acquire_date', 'acquire_year',
+    'price', 'accum_dep', 'type_code', 'report_class', 'fund_group', 'fund_type', 'is_low', 'asset_status', 'found',
+    'inspect_year', 'location', 'custodian', 'note', 'row_status', 'created_at', 'updated_at', 'deleted_at'],
+  AssetTypes: ['type_code', 'type_name', 'acc_code', 'life_years', 'report_class', 'cr_code', 'dr_code', 'status'],
+  FundTypes: ['fund_name', 'report_group', 'status'],
+  AuditLogs: ['id', 'ts', 'org_id', 'user_id', 'user_name', 'role', 'action', 'module', 'record_id', 'before_json', 'after_json']
+};
+const PRIMARY_KEY = { Organizations: 'org_id', Users: 'id', Assets: 'id', AssetTypes: 'type_code', FundTypes: 'fund_name', AuditLogs: null };
+// คอลัมน์ที่ต้องเป็นข้อความเสมอ (กันเลข 0 นำหน้าหาย และกันข้อความที่ขึ้นต้นด้วย = ถูกตีเป็นสูตร)
+const NUMERIC_COLS = { Assets: ['qty', 'acquire_year', 'price', 'accum_dep', 'inspect_year'] };
+
+/* ============================ ENTRY ================================== */
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('index').setTitle(APP_NAME)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=5')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi().createMenu('📦 DIP Asset')
+      .addItem('🛠️ ติดตั้ง / ซ่อมแซมโครงสร้างชีต', 'setupOnce')
+      .addItem('🔑 รีเซ็ตรหัสผ่านผู้ดูแลระบบกลาง', 'resetAdminPin')
+      .addToUi();
+  } catch (e) {}
+}
+function assertOwner_() {
+  let a = '', e = '';
+  try { a = Session.getActiveUser().getEmail(); } catch (x) {}
+  try { e = Session.getEffectiveUser().getEmail(); } catch (x) {}
+  if (!a || !e || a !== e) throw new Error('ฟังก์ชันนี้รันได้เฉพาะเจ้าของโปรเจกต์จาก Apps Script Editor / เมนูชีต');
+}
+
+/* ============================ SETUP ================================== */
+function setupOnce() {
+  assertOwner_();
+  let ss = null;
+  try { ss = SpreadsheetApp.getActiveSpreadsheet(); } catch (e) {}
+  if (!ss) { const id = PROP.getProperty(DB_KEY); if (id) { try { ss = SpreadsheetApp.openById(id); } catch (e) {} } }
+  if (!ss) throw new Error('ไม่พบ Google Sheet ฐานข้อมูล — ต้องสร้างโปรเจกต์ผ่าน Extensions > Apps Script จากภายในชีตเท่านั้น');
+  PROP.setProperty(DB_KEY, ss.getId());
+  ensureSheets_();
+  const pin = seedCentralAdmin_();
+  let msg = '✅ ติดตั้งสำเร็จ\nDATABASE_ID = ' + ss.getId();
+  if (pin) msg += '\n\nผู้ดูแลระบบกลาง: username = admin\nรหัสผ่านชั่วคราว (แสดงครั้งเดียว) = ' + pin + '\nระบบจะบังคับให้เปลี่ยนรหัสผ่านเมื่อเข้าใช้ครั้งแรก';
+  else msg += '\n(มีผู้ดูแลระบบกลางอยู่แล้ว — ใช้ resetAdminPin หากลืมรหัสผ่าน)';
+  Logger.log(msg);
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) {}
+  return msg;
+}
+function resetAdminPin() {
+  assertOwner_();
+  const users = readSheet_('Users').filter(function (u) { return u.role === ROLES.CENTRAL_ADMIN && u.status !== 'DELETED'; });
+  if (!users.length) throw new Error('ไม่พบผู้ดูแลระบบกลาง — รัน setupOnce() ก่อน');
+  const u = users[0], pin = randomPin_();
+  updateRow_('Users', u._row, { pin_hash: hashPin_('', u.username, pin), must_change_pin: 'TRUE' });
+  const msg = 'รหัสผ่านชั่วคราวของ ' + u.username + ' = ' + pin;
+  Logger.log(msg);
+  try { SpreadsheetApp.getUi().alert(msg); } catch (e) {}
+  return msg;
+}
+function randomPin_() {
+  const ch = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = '';
+  for (let i = 0; i < 8; i++) s += ch.charAt(Math.floor(Math.random() * ch.length));
+  return s;
+}
+function seedCentralAdmin_() {
+  return withLock_(15000, function () {
+    invalidateCache_('Users');
+    const has = readSheet_('Users').some(function (u) { return u.role === ROLES.CENTRAL_ADMIN && u.status !== 'DELETED'; });
+    if (has) return '';
+    const pin = randomPin_();
+    appendRows_('Users', [{ id: uid_('USR'), org_id: '', username: 'admin', full_name: 'ผู้ดูแลระบบกลาง', position: 'ผู้ดูแลระบบ',
+      role: ROLES.CENTRAL_ADMIN, pin_hash: hashPin_('', 'admin', pin), must_change_pin: 'TRUE', status: 'ACTIVE', created_at: nowStr_() }]);
+    invalidateCache_('Users');
+    return pin;
+  });
+}
+
+/* ============================ DB HELPERS ============================= */
+let LOCK_HELD_ = false, NO_CACHE_ = false, HEAD_CACHE_ = {}, UID_SEQ_ = 0;
+function withLock_(ms, fn) {
+  if (LOCK_HELD_) return fn();
+  const lock = LockService.getScriptLock();
+  try { lock.waitLock(ms); } catch (e) { throw new Error('ระบบกำลังประมวลผลคำขออื่นอยู่ กรุณาลองใหม่อีกครั้ง'); }
+  LOCK_HELD_ = true; NO_CACHE_ = true;
+  try { return fn(); } finally { NO_CACHE_ = false; LOCK_HELD_ = false; lock.releaseLock(); }
+}
+function getSS_() {
+  const id = PROP.getProperty(DB_KEY);
+  if (id) { try { return SpreadsheetApp.openById(id); } catch (e) { PROP.deleteProperty(DB_KEY); } }
+  let ss = null;
+  try { ss = SpreadsheetApp.getActiveSpreadsheet(); } catch (e) {}
+  if (!ss) throw new Error('ยังไม่ได้ผูกฐานข้อมูล — กรุณารัน setupOnce() ใน Apps Script Editor');
+  PROP.setProperty(DB_KEY, ss.getId());
+  return ss;
+}
+function headers_(sh) { return sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(String); }
+function cachedHeaders_(sh) { const n = sh.getName(); if (!HEAD_CACHE_[n]) HEAD_CACHE_[n] = headers_(sh); return HEAD_CACHE_[n]; }
+function applyTextFormats_(sh, name) {
+  const head = headers_(sh), num = NUMERIC_COLS[name] || [], rows = Math.max(sh.getMaxRows() - 1, 1);
+  head.forEach(function (h, i) { if (num.indexOf(h) === -1) sh.getRange(2, i + 1, rows, 1).setNumberFormat('@'); });
+}
+function ensureSheets_() {
+  const ss = getSS_();
+  Object.keys(SCHEMA).forEach(function (name) {
+    let sh = ss.getSheetByName(name);
+    if (!sh) {
+      sh = ss.insertSheet(name);
+      sh.getRange(1, 1, 1, SCHEMA[name].length).setValues([SCHEMA[name]]).setFontWeight('bold').setBackground('#e8f0fe');
+      sh.setFrozenRows(1);
+    } else {
+      const head = headers_(sh), miss = SCHEMA[name].filter(function (c) { return head.indexOf(c) === -1; });
+      if (miss.length) sh.getRange(1, head.length + 1, 1, miss.length).setValues([miss]).setFontWeight('bold').setBackground('#fff4e5');
+    }
+    applyTextFormats_(sh, name);
+  });
+  HEAD_CACHE_ = {};
+  PROP.setProperty('SCHEMA_OK', '1');
+}
+function readSheet_(name) {
+  const ck = 'sheet_' + name;
+  const cached = NO_CACHE_ ? null : cacheGet_(ck);
+  if (cached) { try { return JSON.parse(cached); } catch (e) {} }
+  const sh = getSS_().getSheetByName(name);
+  if (!sh || sh.getLastRow() < 2) return [];
+  const head = headers_(sh), num = NUMERIC_COLS[name] || [], pk = PRIMARY_KEY[name], out = [];
+  const vals = sh.getRange(2, 1, sh.getLastRow() - 1, head.length).getValues();
+  for (let i = 0; i < vals.length; i++) {
+    const o = { _row: i + 2 };
+    for (let c = 0; c < head.length; c++) {
+      let v = vals[i][c];
+      if (v instanceof Date) v = Utilities.formatDate(v, TZ, 'yyyy-MM-dd');
+      else if (typeof v === 'number' && num.indexOf(head[c]) === -1) v = String(v);
+      o[head[c]] = v;
+    }
+    if (pk && !o[pk]) continue;
+    out.push(o);
+  }
+  if (!NO_CACHE_) { try { cachePut_(ck, JSON.stringify(out)); } catch (e) {} }
+  return out;
+}
+function invalidateCache_(name) { try { cacheDel_('sheet_' + name); } catch (e) {} }
+// แคชแบบแบ่งชิ้น (CacheService จำกัด ~100KB ต่อค่า) — ให้ใช้ได้กับชีตใหญ่หลายพันแถว
+const CACHE_CHUNK = 30000;
+function cacheGet_(k) {
+  const n = parseInt(CACHE.get(k + '#n') || '0', 10); if (!n) return null;
+  const keys = []; for (let i = 0; i < n; i++) keys.push(k + '#' + i);
+  const m = CACHE.getAll(keys); let s = '';
+  for (let i = 0; i < n; i++) { const p = m[k + '#' + i]; if (p == null) return null; s += p; }
+  return s;
+}
+function cachePut_(k, s) {
+  const n = Math.ceil(s.length / CACHE_CHUNK); if (n > 80) return;
+  const o = {}; o[k + '#n'] = String(n);
+  for (let i = 0; i < n; i++) o[k + '#' + i] = s.substr(i * CACHE_CHUNK, CACHE_CHUNK);
+  CACHE.putAll(o, CACHE_TTL_SEC);
+}
+function cacheDel_(k) {
+  const n = parseInt(CACHE.get(k + '#n') || '0', 10), keys = [k + '#n'];
+  for (let i = 0; i < n; i++) keys.push(k + '#' + i);
+  CACHE.removeAll(keys);
+}
+function isDeleted_(r) { return String(r.status || r.row_status || '').toUpperCase() === 'DELETED'; }
+function readActive_(name, orgId) {
+  return readSheet_(name).filter(function (r) {
+    if (isDeleted_(r)) return false;
+    if (orgId && String(r.org_id) !== String(orgId)) return false;
+    return true;
+  });
+}
+function appendRows_(name, recs) {
+  if (!recs.length) return;
+  const sh = getSS_().getSheetByName(name), head = cachedHeaders_(sh);
+  const rows = recs.map(function (r) { return head.map(function (h) { return r[h] === undefined || r[h] === null ? '' : r[h]; }); });
+  const start = sh.getLastRow() + 1, need = start + rows.length - 1;
+  if (need > sh.getMaxRows()) { sh.insertRowsAfter(sh.getMaxRows(), need - sh.getMaxRows()); applyTextFormats_(sh, name); }
+  sh.getRange(start, 1, rows.length, head.length).setValues(rows);
+  invalidateCache_(name);
+}
+function updateRow_(name, rowNum, patch) {
+  const sh = getSS_().getSheetByName(name), head = cachedHeaders_(sh);
+  const rng = sh.getRange(rowNum, 1, 1, head.length), vals = rng.getValues()[0];
+  head.forEach(function (h, i) { if (Object.prototype.hasOwnProperty.call(patch, h)) vals[i] = patch[h]; });
+  rng.setValues([vals]);
+  invalidateCache_(name);
+}
+function nowStr_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'); }
+function uid_(p) { UID_SEQ_ = (UID_SEQ_ + 1) % 100000; return (p || 'ID') + '-' + Date.now() + '-' + (100000 + UID_SEQ_) + Math.floor(Math.random() * 90 + 10); }
+function ok_(d) { return { ok: true, data: JSON.parse(JSON.stringify(d === undefined ? null : d)) }; }
+function err_(m) { return { ok: false, error: String(m) }; }
+// ปีงบประมาณที่กำลังตรวจสอบ = ปี พ.ศ. ปัจจุบัน (รายงาน ณ 30 ก.ย. ของปีนั้น; ตรวจในช่วง ต.ค.–พ.ย. หลังสิ้นปีงบประมาณ)
+function inspectYear_() { return new Date().getFullYear() + 543; }
+function fiscalYear_(d) { d = d || new Date(); const y = d.getFullYear() + 543; return (d.getMonth() + 1) >= 10 ? y + 1 : y; }
+function num_(v) { const n = Number(String(v == null ? '' : v).replace(/,/g, '').trim()); return isNaN(n) ? 0 : n; }
+function isValidISODate_(v) {
+  const s = String(v || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const y = +s.substr(0, 4), m = +s.substr(5, 2), d = +s.substr(8, 2), dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+function withIdempotency_(requestId, scope, fn) {
+  if (!requestId) return fn();
+  const d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, scope + '\n' + requestId);
+  const key = 'idem_' + Utilities.base64EncodeWebSafe(d).replace(/=+$/g, '');
+  const hit = CACHE.get(key);
+  if (hit) { try { return JSON.parse(hit); } catch (e) { CACHE.remove(key); } }
+  const res = fn();
+  try { if (res && res.ok) CACHE.put(key, JSON.stringify(res), IDEMPOTENCY_TTL_SEC); } catch (e) {}
+  return res;
+}
+function logAudit_(s, action, module, recordId, before, after) {
+  try {
+    appendRows_('AuditLogs', [{ id: uid_('AUD'), ts: nowStr_(), org_id: s.orgId || '', user_id: s.userId || '', user_name: s.username || 'system',
+      role: s.role || '', action: action, module: module, record_id: recordId || '',
+      before_json: before ? JSON.stringify(before).substr(0, 4000) : '', after_json: after ? JSON.stringify(after).substr(0, 4000) : '' }]);
+  } catch (e) {}
+}
+function getAuditLogs(token, requestedOrgId, limit) {
+  try {
+    const s = requireAuth_(token); requireRole_(s, [ROLES.CENTRAL_ADMIN, ROLES.ORG_ADMIN]);
+    const orgId = resolveOrgScope_(s, requestedOrgId);
+    let rows = readSheet_('AuditLogs');
+    if (orgId) rows = rows.filter(function (r) { return String(r.org_id) === String(orgId); });
+    rows.sort(function (a, b) { return String(b.ts).localeCompare(String(a.ts)) || (b._row - a._row); }); // เวลาเท่ากัน → แถวใหม่กว่าขึ้นก่อน
+    return ok_(rows.slice(0, limit || 300));
+  } catch (e) { return err_(e.message); }
+}
+
+/* ============================ AUTH =================================== */
+function hashPin_(orgId, username, pin) {
+  const raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,
+    'assetstock|' + orgId + '|' + String(username).toLowerCase() + '|' + pin, Utilities.Charset.UTF_8);
+  return raw.map(function (b) { return ('0' + (b & 0xFF).toString(16)).slice(-2); }).join('');
+}
+function loginUser(username, pin) {
+  try {
+    username = String(username || '').trim(); pin = String(pin || '');
+    if (!username || !pin) return err_('กรุณากรอกชื่อผู้ใช้และรหัสผ่าน');
+    const failKey = 'fail_' + username.toLowerCase(), fails = parseInt(CACHE.get(failKey) || '0', 10);
+    if (fails >= 5) return err_('กรอกรหัสผ่านผิดหลายครั้งเกินไป กรุณารอ 10 นาทีแล้วลองใหม่');
+    const user = readActive_('Users').filter(function (u) { return String(u.username).toLowerCase() === username.toLowerCase(); })[0];
+    const isC = user && user.role === ROLES.CENTRAL_ADMIN;
+    if (!user || user.pin_hash !== hashPin_(isC ? '' : user.org_id, username, pin)) {
+      CACHE.put(failKey, String(fails + 1), 600); return err_('ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง');
+    }
+    CACHE.remove(failKey);
+    if (!isC) {
+      const org = readActive_('Organizations').filter(function (o) { return String(o.org_id) === String(user.org_id); })[0];
+      if (!user.org_id || !org || String(org.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') return err_('หน่วยงานของท่านถูกปิดใช้งานหรือยังไม่ได้กำหนด กรุณาติดต่อผู้ดูแลระบบกลาง');
+    }
+    const token = Utilities.getUuid();
+    const session = { token: token, userId: user.id, orgId: isC ? '' : user.org_id, role: user.role, username: user.username,
+      fullName: user.full_name || user.username, mustChangePin: String(user.must_change_pin).toUpperCase() === 'TRUE' };
+    CACHE.put('sess_' + token, JSON.stringify(session), SESSION_TTL_SEC);
+    try { withLock_(8000, function () { updateRow_('Users', user._row, { last_login: nowStr_() }); logAudit_(session, 'LOGIN', 'Auth', user.id); }); } catch (x) {} // บันทึกไม่ได้ก็ไม่ขวางการเข้าสู่ระบบ
+    return ok_(session);
+  } catch (e) { return err_(e.message); }
+}
+function logoutUser(token) { try { CACHE.remove('sess_' + token); return ok_(true); } catch (e) { return err_(e.message); } }
+function requireAuth_(token) {
+  if (!token) throw new Error('SESSION_EXPIRED');
+  const raw = CACHE.get('sess_' + token);
+  if (!raw) throw new Error('SESSION_EXPIRED');
+  const s = JSON.parse(raw);
+  const u = readActive_('Users').filter(function (x) { return String(x.id) === String(s.userId); })[0];
+  if (!u || String(u.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') { CACHE.remove('sess_' + token); throw new Error('SESSION_EXPIRED'); }
+  const isC = u.role === ROLES.CENTRAL_ADMIN, wantOrg = isC ? '' : String(u.org_id || '');
+  if (u.role !== s.role || String(s.orgId || '') !== wantOrg) { CACHE.remove('sess_' + token); throw new Error('SESSION_EXPIRED'); }
+  if (!isC) {
+    const okOrg = readActive_('Organizations').some(function (o) { return String(o.org_id) === wantOrg && String(o.status || 'ACTIVE').toUpperCase() === 'ACTIVE'; });
+    if (!wantOrg || !okOrg) { CACHE.remove('sess_' + token); throw new Error('SESSION_EXPIRED'); }
+  }
+  CACHE.put('sess_' + token, raw, SESSION_TTL_SEC);
+  return s;
+}
+function requireRole_(s, roles) { if (roles.indexOf(s.role) === -1) throw new Error('ไม่มีสิทธิ์ดำเนินการนี้'); }
+function resolveOrgScope_(s, requested) { return s.role === ROLES.CENTRAL_ADMIN ? (requested ? String(requested) : '') : s.orgId; }
+function assertActiveOrg_(orgId) {
+  const id = String(orgId || '').trim();
+  if (!id) throw new Error('กรุณาระบุหน่วยงาน');
+  const org = readActive_('Organizations').filter(function (o) { return String(o.org_id) === id; })[0];
+  if (!org || String(org.status || 'ACTIVE').toUpperCase() !== 'ACTIVE') throw new Error('ไม่พบหน่วยงานนี้หรือถูกปิดใช้งาน');
+  return id;
+}
+function resolveWriteOrg_(s, explicit) {
+  if (s.role === ROLES.CENTRAL_ADMIN) { if (!explicit) throw new Error('ผู้ดูแลระบบกลางต้องเลือกหน่วยงานก่อน'); return assertActiveOrg_(explicit); }
+  return assertActiveOrg_(s.orgId);
+}
+function verifySession(token) { try { return ok_(requireAuth_(token)); } catch (e) { return err_(e.message); } }
+function changeOwnPin(token, oldPin, newPin) {
+  try {
+    const s = requireAuth_(token);
+    if (!newPin || String(newPin).length < 5) return err_('รหัสผ่านใหม่ต้องมีอย่างน้อย 5 ตัวอักษร');
+    return withLock_(15000, function () {
+    const u = readSheet_('Users').filter(function (x) { return String(x.id) === String(s.userId); })[0];
+    if (!u) return err_('ไม่พบผู้ใช้');
+    if (u.pin_hash !== hashPin_(s.orgId, s.username, oldPin)) return err_('รหัสผ่านเดิมไม่ถูกต้อง');
+    updateRow_('Users', u._row, { pin_hash: hashPin_(s.orgId, s.username, newPin), must_change_pin: 'FALSE' });
+    s.mustChangePin = false; CACHE.put('sess_' + token, JSON.stringify(s), SESSION_TTL_SEC);
+    logAudit_(s, 'CHANGE_PIN', 'Auth', u.id);
+    return ok_(true);
+    });
+  } catch (e) { return err_(e.message); }
+}
+
+/* ============================ ORGANIZATIONS ========================== */
+const ORG_EDIT_FIELDS = ['org_name', 'org_short', 'org_address', 'head_name', 'head_position', 'inspector_name', 'inspector_position',
+  'preparer_name', 'preparer_position', 'parent_org'];
+function listOrganizations(token, includeDeleted) {
+  try {
+    const s = requireAuth_(token);
+    let rows = includeDeleted && s.role === ROLES.CENTRAL_ADMIN ? readSheet_('Organizations') : readActive_('Organizations');
+    if (s.role !== ROLES.CENTRAL_ADMIN) rows = rows.filter(function (o) { return String(o.org_id) === String(s.orgId); });
+    return ok_(rows);
+  } catch (e) { return err_(e.message); }
+}
+function saveOrganization(token, rec) {
+  try {
+    const s = requireAuth_(token);
+    return withLock_(20000, function () {
+      
+      rec = rec || {};
+      if (!rec.org_id) {
+        requireRole_(s, [ROLES.CENTRAL_ADMIN]);
+        const code = String(rec.org_code || '').trim();
+        if (!code) throw new Error('กรุณาระบุรหัสหน่วยงาน');
+        if (!/^[A-Za-z0-9_-]{1,20}$/.test(code)) throw new Error('รหัสหน่วยงานใช้ได้เฉพาะ A-Z a-z 0-9 _ - (ไม่เกิน 20 ตัว)');
+        if (!String(rec.org_name || '').trim()) throw new Error('กรุณาระบุชื่อหน่วยงาน');
+        if (readSheet_('Organizations').some(function (o) { return String(o.org_code).toUpperCase() === code.toUpperCase() || String(o.org_id).toUpperCase() === code.toUpperCase(); }))
+          throw new Error('รหัสหน่วยงานนี้มีอยู่แล้วหรือเคยถูกใช้ (รวมที่ถูกลบ)');
+        if (rec.create_admin) {
+          if (code.length < 5) throw new Error('รหัสหน่วยงานสั้นกว่า 5 ตัว — ปิดตัวเลือกสร้างผู้ดูแลอัตโนมัติ แล้วเพิ่มผู้ใช้เองในเมนูผู้ใช้งาน');
+          if (readSheet_('Users').some(function (u) { return String(u.username).toLowerCase() === code.toLowerCase(); })) throw new Error('ชื่อผู้ใช้ ' + code + ' มีอยู่แล้ว');
+        }
+        const row = { org_id: code, org_code: code, status: 'ACTIVE', created_at: nowStr_() };
+        ORG_EDIT_FIELDS.forEach(function (f) { row[f] = String(rec[f] || '').trim(); });
+        appendRows_('Organizations', [row]);
+        if (rec.create_admin) // ชื่อผู้ใช้ = รหัสผ่าน = รหัสหน่วยงาน (เปลี่ยนได้ภายหลัง)
+          appendRows_('Users', [{ id: uid_('USR'), org_id: code, username: code, full_name: 'ผู้ดูแลหน่วยงาน', position: '', role: ROLES.ORG_ADMIN,
+            pin_hash: hashPin_(code, code, code), must_change_pin: 'FALSE', status: 'ACTIVE', created_at: nowStr_() }]);
+        logAudit_(s, 'CREATE', 'Organizations', code, null, row);
+        return ok_(row);
+      }
+      requireRole_(s, [ROLES.CENTRAL_ADMIN, ROLES.ORG_ADMIN]);
+      if (s.role !== ROLES.CENTRAL_ADMIN && String(rec.org_id) !== String(s.orgId)) throw new Error('ไม่มีสิทธิ์แก้ไขหน่วยงานอื่น');
+      const t = readSheet_('Organizations').filter(function (o) { return String(o.org_id) === String(rec.org_id); })[0];
+      if (!t) throw new Error('ไม่พบหน่วยงาน');
+      const patch = {};
+      ORG_EDIT_FIELDS.forEach(function (f) { if (rec[f] !== undefined) patch[f] = String(rec[f]).trim(); });
+      if (patch.org_name === '') throw new Error('ชื่อหน่วยงานต้องไม่ว่าง');
+      updateRow_('Organizations', t._row, patch);
+      logAudit_(s, 'UPDATE', 'Organizations', t.org_id, t, patch);
+      return ok_(true);
+    });
+  } catch (e) { return err_(e.message); }
+}
+function deleteOrganization(token, orgId) {
+  try {
+    const s = requireAuth_(token);
+    return withLock_(20000, function () {
+       requireRole_(s, [ROLES.CENTRAL_ADMIN]);
+      const t = readSheet_('Organizations').filter(function (o) { return String(o.org_id) === String(orgId); })[0];
+      if (!t) throw new Error('ไม่พบหน่วยงาน');
+      updateRow_('Organizations', t._row, { status: 'DELETED', deleted_at: nowStr_() });
+      logAudit_(s, 'DELETE', 'Organizations', orgId); return ok_(true);
+    });
+  } catch (e) { return err_(e.message); }
+}
+function restoreOrganization(token, orgId) {
+  try {
+    const s = requireAuth_(token);
+    return withLock_(20000, function () {
+       requireRole_(s, [ROLES.CENTRAL_ADMIN]);
+      const t = readSheet_('Organizations').filter(function (o) { return String(o.org_id) === String(orgId); })[0];
+      if (!t) throw new Error('ไม่พบหน่วยงาน');
+      updateRow_('Organizations', t._row, { status: 'ACTIVE', deleted_at: '' });
+      logAudit_(s, 'RESTORE', 'Organizations', orgId); return ok_(true);
+    });
+  } catch (e) { return err_(e.message); }
+}
+
+/* ============================ USERS ================================== */
+function listUsers(token, requestedOrgId) {
+  try {
+    const s = requireAuth_(token); requireRole_(s, [ROLES.CENTRAL_ADMIN, ROLES.ORG_ADMIN]);
+    const orgId = resolveOrgScope_(s, requestedOrgId);
+    let rows = readActive_('Users');
+    if (orgId) rows = rows.filter(function (r) { return String(r.org_id) === String(orgId); });
+    return ok_(rows.map(function (r) { const c = Object.assign({}, r); delete c.pin_hash; return c; }));
+  } catch (e) { return err_(e.message); }
+}
+function saveUser(token, rec) {
+  try {
+    const s = requireAuth_(token);
+    return withLock_(20000, function () {
+       requireRole_(s, [ROLES.CENTRAL_ADMIN, ROLES.ORG_ADMIN]);
+      rec = rec || {};
+      if (rec.role !== undefined && [ROLES.STAFF, ROLES.ORG_ADMIN, ROLES.CENTRAL_ADMIN].indexOf(String(rec.role)) === -1) throw new Error('บทบาทไม่ถูกต้อง');
+      if (rec.role === ROLES.CENTRAL_ADMIN && s.role !== ROLES.CENTRAL_ADMIN) throw new Error('ไม่มีสิทธิ์กำหนดบทบาทผู้ดูแลระบบกลาง');
+      const targetOrg = rec.role === ROLES.CENTRAL_ADMIN ? '' : (s.role === ROLES.CENTRAL_ADMIN ? (rec.org_id || '') : s.orgId);
+      if (!rec.id) {
+        if (rec.role !== ROLES.CENTRAL_ADMIN && !targetOrg) throw new Error('กรุณาเลือกหน่วยงานของผู้ใช้');
+        if (targetOrg) assertActiveOrg_(targetOrg);
+        const uname = String(rec.username || '').trim();
+        if (!uname || !rec.pin) throw new Error('กรุณากรอกชื่อผู้ใช้และรหัสผ่านเริ่มต้น');
+        if (/\s/.test(uname)) throw new Error('ชื่อผู้ใช้ห้ามมีช่องว่าง');
+        if (String(rec.pin).length < 5) throw new Error('รหัสผ่านต้องมีอย่างน้อย 5 ตัวอักษร');
+        if (readSheet_('Users').some(function (u) { return String(u.username).toLowerCase() === uname.toLowerCase(); }))
+          throw new Error('ชื่อผู้ใช้นี้มีอยู่แล้ว (ต้องไม่ซ้ำทั้งระบบ รวมที่ถูกลบ)');
+        const row = { id: uid_('USR'), org_id: targetOrg, username: uname, full_name: rec.full_name || '', position: rec.position || '',
+          role: rec.role || ROLES.STAFF, pin_hash: hashPin_(targetOrg, uname, String(rec.pin)), must_change_pin: 'FALSE', status: 'ACTIVE', created_at: nowStr_() };
+        appendRows_('Users', [row]);
+        const safe = Object.assign({}, row); delete safe.pin_hash;
+        logAudit_(s, 'CREATE', 'Users', row.id, null, safe);
+        return ok_(safe);
+      }
+      const t = readSheet_('Users').filter(function (u) { return String(u.id) === String(rec.id); })[0];
+      if (!t) throw new Error('ไม่พบผู้ใช้');
+      if (s.role !== ROLES.CENTRAL_ADMIN && String(t.org_id) !== String(s.orgId)) throw new Error('ไม่มีสิทธิ์แก้ไขผู้ใช้นอกหน่วยงาน');
+      if (t.role === ROLES.CENTRAL_ADMIN && s.role !== ROLES.CENTRAL_ADMIN) throw new Error('ไม่มีสิทธิ์แก้ไขผู้ดูแลระบบกลาง');
+      if (rec.role !== undefined && rec.role !== t.role) {
+        if (s.role !== ROLES.CENTRAL_ADMIN && (rec.role === ROLES.CENTRAL_ADMIN)) throw new Error('ไม่มีสิทธิ์');
+        if ((rec.role === ROLES.CENTRAL_ADMIN) !== (t.role === ROLES.CENTRAL_ADMIN)) throw new Error('ไม่รองรับการเปลี่ยนเป็น/จากผู้ดูแลระบบกลาง — สร้างบัญชีใหม่แทน');
+      }
+      if (rec.pin && String(rec.pin).length < 5) throw new Error('รหัสผ่านต้องมีอย่างน้อย 5 ตัวอักษร');
+      const patch = {};
+      ['full_name', 'position'].forEach(function (f) { if (rec[f] !== undefined) patch[f] = rec[f]; });
+      if (rec.role !== undefined) patch.role = rec.role;
+      if (rec.pin) { patch.pin_hash = hashPin_(t.org_id, t.username, String(rec.pin)); patch.must_change_pin = 'FALSE'; }
+      updateRow_('Users', t._row, patch);
+      const a = Object.assign({}, patch); delete a.pin_hash;
+      logAudit_(s, 'UPDATE', 'Users', t.id, null, a);
+      return ok_(true);
+    });
+  } catch (e) { return err_(e.message); }
+}
+function deleteUser(token, id) {
+  try {
+    const s = requireAuth_(token);
+    return withLock_(20000, function () {
+       requireRole_(s, [ROLES.CENTRAL_ADMIN, ROLES.ORG_ADMIN]);
+      const t = readSheet_('Users').filter(function (u) { return String(u.id) === String(id); })[0];
+      if (!t) throw new Error('ไม่พบผู้ใช้');
+      if (s.role !== ROLES.CENTRAL_ADMIN && String(t.org_id) !== String(s.orgId)) throw new Error('ไม่มีสิทธิ์ลบผู้ใช้นอกหน่วยงาน');
+      if (t.role === ROLES.CENTRAL_ADMIN && s.role !== ROLES.CENTRAL_ADMIN) throw new Error('ไม่มีสิทธิ์');
+      if (String(t.id) === String(s.userId)) throw new Error('ไม่สามารถลบบัญชีตนเองได้');
+      updateRow_('Users', t._row, { status: 'DELETED', deleted_at: nowStr_() });
+      CACHE.remove('fail_' + String(t.username).toLowerCase());
+      logAudit_(s, 'DELETE', 'Users', id); return ok_(true);
+    });
+  } catch (e) { return err_(e.message); }
+}
+
+/* ============================ BOOTSTRAP ============================== */
+const ASSET_PUB = ['id', 'asset_no', 'gf_code', 'name', 'qty', 'unit', 'acquire_text', 'acquire_date', 'acquire_year', 'price', 'accum_dep', 'type_code',
+  'report_class', 'fund_group', 'fund_type', 'is_low', 'asset_status', 'found', 'inspect_year', 'location', 'custodian', 'note'];
+function slimAsset_(a) { const o = {}; ASSET_PUB.forEach(function (k) { o[k] = a[k] === undefined ? '' : a[k]; }); return o; }
+function pubOrg_(o) { const c = Object.assign({}, o); delete c._row; return c; }
+function bootstrap(token, requestedOrgId) {
+  try {
+    const s = requireAuth_(token);
+    if (PROP.getProperty('SCHEMA_OK') !== '1') ensureSheets_();
+    const types = readActive_('AssetTypes'), funds = readActive_('FundTypes');
+    if (s.role === ROLES.CENTRAL_ADMIN && !requestedOrgId)
+      return ok_({ needOrgSelect: true, organizations: readActive_('Organizations').map(pubOrg_), types: types, funds: funds, session: s });
+    const orgId = resolveOrgScope_(s, requestedOrgId);
+    const org = readActive_('Organizations').filter(function (o) { return String(o.org_id) === String(orgId); })[0];
+    if (!org) throw new Error('ไม่พบหน่วยงานนี้หรือถูกปิดใช้งาน');
+    return ok_({ org: pubOrg_(org), assets: readActive_('Assets', orgId).map(slimAsset_), types: types, funds: funds, session: s, fiscalYear: inspectYear_(), serverTime: nowStr_() });
+  } catch (e) { return err_(e.message); }
+}
+
+/* ============================ ASSETS ================================= */
+const ASSET_HEADER_MAP = {
+  'เลขทะเบียนครุภัณฑ์': 'asset_no', 'asset_no': 'asset_no', 'รหัสสินทรัพย์ gf': 'gf_code', 'gf_code': 'gf_code',
+  'ชื่อรายการ': 'name', 'name': 'name', 'จำนวน': 'qty', 'qty': 'qty', 'หน่วยนับ': 'unit', 'unit': 'unit',
+  'วันที่ได้มา (ตามเอกสารเดิม)': 'acquire_text', 'acquire_text': 'acquire_text', 'วันที่ได้มา (yyyy-mm-dd)': 'acquire_date', 'acquire_date': 'acquire_date',
+  'ปี พ.ศ. ที่ได้มา': 'acquire_year', 'acquire_year': 'acquire_year', 'มูลค่าการได้มา': 'price', 'price': 'price',
+  'ค่าเสื่อมราคาสะสม': 'accum_dep', 'accum_dep': 'accum_dep', 'รหัสประเภท': 'type_code', 'type_code': 'type_code',
+  'หมวดในรายงาน': 'report_class', 'report_class': 'report_class', 'กลุ่มเงิน (budget/interface)': 'fund_group', 'fund_group': 'fund_group',
+  'ประเภทเงิน': 'fund_type', 'fund_type': 'fund_type', 'ต่ำกว่าเกณฑ์ (y/n)': 'is_low', 'is_low': 'is_low',
+  'สถานะพัสดุ': 'asset_status', 'asset_status': 'asset_status', 'ตรวจพบ/ไม่พบ': 'found', 'found': 'found',
+  'ปีที่ตรวจ': 'inspect_year', 'inspect_year': 'inspect_year', 'สถานที่': 'location', 'location': 'location',
+  'ผู้รับผิดชอบ': 'custodian', 'custodian': 'custodian', 'หมายเหตุ': 'note', 'note': 'note'
+};
+function mapAssetRow_(raw) {
+  const o = {};
+  Object.keys(raw || {}).forEach(function (k) {
+    const f = ASSET_HEADER_MAP[String(k).trim().toLowerCase()];
+    if (f) o[f] = raw[k];
+  });
+  return o;
+}
+function str_(v) { return v == null ? '' : String(v).trim(); }
+// ตรวจและจัดรูปรายการครุภัณฑ์ — ใช้ร่วมกันทั้งบันทึกทีละรายการและนำเข้า
+function normalizeAsset_(r, ctx) {
+  const e = [], a = {};
+  a.asset_no = str_(r.asset_no); a.gf_code = str_(r.gf_code); a.name = str_(r.name);
+  a.unit = str_(r.unit); a.acquire_text = str_(r.acquire_text); a.location = str_(r.location); a.custodian = str_(r.custodian); a.note = str_(r.note);
+  if (!a.name) e.push('ไม่มีชื่อรายการ');
+  a.qty = r.qty === '' || r.qty == null ? 1 : num_(r.qty);
+  if (!(a.qty > 0)) e.push('จำนวนต้องมากกว่า 0');
+  const price = str_(r.price) === '' ? NaN : Number(String(r.price).replace(/,/g, ''));
+  if (isNaN(price) || price < 0) e.push('มูลค่าการได้มาไม่ถูกต้อง'); else a.price = Math.round(price * 100) / 100;
+  a.accum_dep = '';
+  if (str_(r.accum_dep) !== '') {
+    const d = Number(String(r.accum_dep).replace(/,/g, ''));
+    if (isNaN(d) || d < 0) e.push('ค่าเสื่อมสะสมไม่ถูกต้อง'); else if (a.price !== undefined && d > a.price) e.push('ค่าเสื่อมสะสมเกินมูลค่าการได้มา'); else a.accum_dep = Math.round(d * 100) / 100;
+  }
+  a.acquire_date = str_(r.acquire_date);
+  if (a.acquire_date && !isValidISODate_(a.acquire_date)) e.push('วันที่ได้มาต้องเป็นรูปแบบ YYYY-MM-DD (ค.ศ.)');
+  a.acquire_year = str_(r.acquire_year) === '' ? '' : Math.round(num_(r.acquire_year));
+  if (a.acquire_date && a.acquire_year === '') a.acquire_year = +a.acquire_date.substr(0, 4) + 543;
+  a.type_code = str_(r.type_code);
+  const type = a.type_code ? ctx.types[a.type_code] : null;
+  if (a.type_code && !type) a.type_code = ''; // ยังไม่มีข้อมูลประเภท → ไม่ขวางการนำเข้า (หมวดในรายงานเป็นตัวกำหนดหลัก)
+  a.report_class = str_(r.report_class) || (type ? str_(type.report_class || type.type_name) : '');
+  if (!a.report_class) e.push('ไม่ระบุหมวดในรายงาน');
+  a.fund_type = str_(r.fund_type);
+  a.fund_group = str_(r.fund_group).toUpperCase();
+  if (/งบประมาณ/.test(a.fund_group)) a.fund_group = 'BUDGET'; else if (/INTERFACE|นอกงบ|บำรุง|UC|บริจาค/.test(a.fund_group)) a.fund_group = 'INTERFACE';
+  if (!a.fund_group && a.fund_type && ctx.funds[a.fund_type]) a.fund_group = str_(ctx.funds[a.fund_type].report_group).toUpperCase();
+  if (['BUDGET', 'INTERFACE'].indexOf(a.fund_group) === -1) e.push('ระบุกลุ่มเงินเป็น BUDGET หรือ INTERFACE (หรือเลือกประเภทเงิน)');
+  { const lw = str_(r.is_low).toUpperCase(); a.is_low = /^(Y|YES|ใช่|ต่ำกว่าเกณฑ์)$/.test(lw) ? 'Y' : (/^(N|NO|ไม่ใช่)?$/.test(lw) ? 'N' : lw); }
+  if (['Y', 'N'].indexOf(a.is_low) === -1) e.push('ต่ำกว่าเกณฑ์ต้องเป็น Y หรือ N');
+  a.asset_status = str_(r.asset_status) || 'ปกติ';
+  if (ASSET_STATUSES.indexOf(a.asset_status) === -1) e.push('สถานะพัสดุต้องเป็น: ' + ASSET_STATUSES.join('/'));
+  a.found = str_(r.found);
+  if (['', 'พบ', 'ไม่พบ'].indexOf(a.found) === -1) e.push('ตรวจพบ/ไม่พบ ต้องเป็น พบ หรือ ไม่พบ');
+  a.inspect_year = str_(r.inspect_year) === '' ? '' : Math.round(num_(r.inspect_year));
+  if (a.found && a.inspect_year === '') a.inspect_year = inspectYear_();
+  return { rec: a, errors: e };
+}
+function assetCtx_() {
+  const types = {}, funds = {};
+  readActive_('AssetTypes').forEach(function (t) { types[String(t.type_code)] = t; });
+  readActive_('FundTypes').forEach(function (f) { funds[String(f.fund_name)] = f; });
+  return { types: types, funds: funds };
+}
+function assetKey_(a) {
+  return a.asset_no ? 'N|' + a.asset_no : 'K|' + [a.name, a.acquire_text, a.price, a.report_class, a.fund_group, a.is_low].join('|');
+}
+function saveAsset(token, payload) {
+  try {
+    const s = requireAuth_(token);
+    return withLock_(20000, function () {
+       payload = payload || {};
+      const orgId = resolveWriteOrg_(s, payload.orgId);
+      return withIdempotency_(payload.requestId, 'saveAsset|' + orgId, function () {
+        const rec = payload.record || {}, n = normalizeAsset_(rec, assetCtx_());
+        if (n.errors.length) throw new Error(n.errors.join(' · '));
+        const a = n.rec, all = readActive_('Assets', orgId);
+        if (a.asset_no && all.some(function (x) { return String(x.id) !== String(rec.id || '') && String(x.asset_no) === a.asset_no; }))
+          throw new Error('เลขทะเบียนครุภัณฑ์ ' + a.asset_no + ' มีอยู่แล้วในหน่วยงานนี้');
+        if (!rec.id) {
+          a.id = uid_('AST'); a.org_id = orgId; a.row_status = 'ACTIVE'; a.created_at = nowStr_(); a.updated_at = a.created_at;
+          appendRows_('Assets', [a]); logAudit_(s, 'CREATE', 'Assets', a.id, null, a);
+          return ok_(slimAsset_(a));
+        }
+        const t = all.filter(function (x) { return String(x.id) === String(rec.id); })[0];
+        if (!t) throw new Error('ไม่พบรายการครุภัณฑ์');
+        if (a.asset_status === 'จำหน่ายแล้ว' && s.role === ROLES.STAFF) throw new Error('การจำหน่ายต้องดำเนินการโดยผู้ดูแลหน่วยงาน');
+        a.updated_at = nowStr_();
+        updateRow_('Assets', t._row, a); logAudit_(s, 'UPDATE', 'Assets', t.id, t, a);
+        return ok_(slimAsset_(Object.assign({}, t, a)));
+      });
+    });
+  } catch (e) { return err_(e.message); }
+}
+function deleteAsset(token, id) {
+  try {
+    const s = requireAuth_(token);
+    return withLock_(20000, function () {
+       requireRole_(s, [ROLES.CENTRAL_ADMIN, ROLES.ORG_ADMIN]);
+      const t = readSheet_('Assets').filter(function (x) { return String(x.id) === String(id); })[0];
+      if (!t) throw new Error('ไม่พบรายการ');
+      if (s.role !== ROLES.CENTRAL_ADMIN && String(t.org_id) !== String(s.orgId)) throw new Error('ไม่มีสิทธิ์ลบรายการนอกหน่วยงาน');
+      updateRow_('Assets', t._row, { row_status: 'DELETED', deleted_at: nowStr_() });
+      logAudit_(s, 'DELETE', 'Assets', id, t); return ok_(true);
+    });
+  } catch (e) { return err_(e.message); }
+}
+// ตรวจนับเร็ว: กดพบ/ไม่พบ/เปลี่ยนสถานะ ทีละรายการ (ทุกบทบาทของหน่วยงานทำได้)
+function markInspection(token, p) {
+  try {
+    const s = requireAuth_(token); p = p || {};
+    const orgId = resolveWriteOrg_(s, p.orgId);
+    if (p.found !== undefined && ['', 'พบ', 'ไม่พบ'].indexOf(p.found) === -1) throw new Error('ค่าตรวจนับไม่ถูกต้อง');
+    if (p.asset_status && ASSET_STATUSES.indexOf(p.asset_status) === -1) throw new Error('สถานะพัสดุไม่ถูกต้อง');
+    if (p.asset_status === 'จำหน่ายแล้ว' && s.role === ROLES.STAFF) throw new Error('การจำหน่ายต้องดำเนินการโดยผู้ดูแลหน่วยงาน');
+    let t = readActive_('Assets', orgId).filter(function (x) { return String(x.id) === String(p.id); })[0];
+    if (!t) throw new Error('ไม่พบรายการครุภัณฑ์');
+    return withLock_(10000, function () {
+      const sh = getSS_().getSheetByName('Assets');
+      let row = t._row;
+      if (String(sh.getRange(row, 1).getValue()) !== String(t.id)) { // แคชเก่า — หาแถวใหม่
+        t = readSheet_('Assets').filter(function (x) { return String(x.id) === String(p.id) && String(x.org_id) === orgId; })[0];
+        if (!t) throw new Error('ไม่พบรายการครุภัณฑ์'); row = t._row;
+      }
+      const patch = { updated_at: nowStr_() };
+      if (p.found !== undefined) { patch.found = p.found; patch.inspect_year = p.found ? (Number(p.year) || inspectYear_()) : ''; }
+      if (p.asset_status) patch.asset_status = p.asset_status;
+      updateRow_('Assets', row, patch);
+      logAudit_(s, 'INSPECT', 'Assets', t.id, { found: t.found, asset_status: t.asset_status }, patch);
+      return ok_(true);
+    });
+  } catch (e) { return err_(e.message); }
+}
+// นำเข้าทีละชุด (ฝั่งหน้าเว็บแบ่งชุดละ ≤ 300 แถว) — ตรวจทั้งชุดก่อนเขียน ถ้ามีแถวผิดจะไม่เขียนแถวผิด แต่เขียนแถวที่ถูกและรายงานแถวที่ผิด
+function importAssets(token, payload) {
+  try {
+    const s = requireAuth_(token);
+    return withLock_(60000, function () {
+       requireRole_(s, [ROLES.CENTRAL_ADMIN, ROLES.ORG_ADMIN]);
+      payload = payload || {};
+      const orgId = resolveWriteOrg_(s, payload.orgId);
+      return withIdempotency_(payload.requestId, 'importAssets|' + orgId, function () {
+        const rows = payload.rows || [], update = payload.mode === 'update', ctx = assetCtx_();
+        const existing = readActive_('Assets', orgId), byKey = {}, byNo = {}, cnt = {}, seenNo = {};
+        existing.forEach(function (x) {
+          if (x.asset_no) byNo[x.asset_no] = x;
+          else { const k = assetKey_(x); (byKey[k] = byKey[k] || []).push(x); }
+        });
+        const toAdd = [], errors = []; let skipped = 0, updated = 0;
+        rows.forEach(function (raw, i) {
+          const n = normalizeAsset_(mapAssetRow_(raw), ctx), line = (payload.offset || 0) + i + 2;
+          if (n.errors.length) { errors.push({ line: line, name: str_(n.rec.name), msg: n.errors.join(' · ') }); return; }
+          const a = n.rec; let hit = null;
+          if (a.asset_no) {
+            if (seenNo[a.asset_no]) { errors.push({ line: line, name: a.name, msg: 'เลขทะเบียน ' + a.asset_no + ' ซ้ำในไฟล์' }); return; }
+            seenNo[a.asset_no] = 1; hit = byNo[a.asset_no] || null;
+          } else {
+            // รายการไม่มีเลขทะเบียน: แถวเหมือนกันทุกช่อง (เช่น บ้านพัก 2 หลังราคาเท่ากัน) นับเป็นคนละชิ้น จับคู่ตามลำดับที่ปรากฏ
+            const k = assetKey_(a); cnt[k] = (cnt[k] || 0) + 1; hit = (byKey[k] || [])[cnt[k] - 1] || null;
+          }
+          if (hit) {
+            if (!update) { skipped++; return; }
+            a.updated_at = nowStr_(); updateRow_('Assets', hit._row, a); updated++; return;
+          }
+          a.id = uid_('AST'); a.org_id = orgId; a.row_status = 'ACTIVE'; a.created_at = nowStr_(); a.updated_at = a.created_at;
+          toAdd.push(a);
+        });
+        appendRows_('Assets', toAdd);
+        if (toAdd.length || updated) logAudit_(s, 'IMPORT', 'Assets', '', null, { added: toAdd.length, updated: updated, skipped: skipped, errors: errors.length });
+        return ok_({ added: toAdd.length, updated: updated, skipped: skipped, errors: errors });
+      });
+    });
+  } catch (e) { return err_(e.message); }
+}
+// ประเภทครุภัณฑ์ / ประเภทเงิน เป็นข้อมูลกลาง — เฉพาะผู้ดูแลระบบกลาง
+function importRefs(token, payload) {
+  try {
+    const s = requireAuth_(token);
+    return withLock_(30000, function () {
+       requireRole_(s, [ROLES.CENTRAL_ADMIN]);
+      const tMap = { 'รหัสประเภท': 'type_code', 'ชื่อประเภท': 'type_name', 'รหัสบัญชี': 'acc_code', 'อายุใช้งาน (ปี)': 'life_years', 'หมวดในรายงาน': 'report_class', 'บัญชี cr': 'cr_code', 'บัญชี dr': 'dr_code' };
+      const fMap = { 'ประเภทเงิน': 'fund_name', 'กลุ่มในรายงาน (budget/interface)': 'report_group' };
+      const res = { types: { added: 0, updated: 0 }, funds: { added: 0, updated: 0 }, errors: [] };
+      function run(sheet, key, rows, map, out, check) {
+        const ex = {}; readSheet_(sheet).forEach(function (r) { ex[String(r[key])] = r; });
+        const add = [];
+        (rows || []).forEach(function (raw, i) {
+          const r = {}; Object.keys(raw).forEach(function (k) { const f = map[String(k).trim().toLowerCase()]; if (f) r[f] = str_(raw[k]); });
+          const msg = check(r); if (msg) { res.errors.push({ line: i + 2, name: r[key] || '', msg: msg }); return; }
+          r.status = 'ACTIVE';
+          if (ex[r[key]]) { updateRow_(sheet, ex[r[key]]._row, r); out.updated++; } else { add.push(r); ex[r[key]] = r; out.added++; }
+        });
+        appendRows_(sheet, add);
+      }
+      run('AssetTypes', 'type_code', payload.types, tMap, res.types, function (r) {
+        if (!r.type_code || !r.type_name) return 'ต้องมีรหัสประเภทและชื่อประเภท';
+        if (r.life_years && isNaN(Number(r.life_years))) return 'อายุใช้งานต้องเป็นตัวเลข'; return '';
+      });
+      run('FundTypes', 'fund_name', payload.funds, fMap, res.funds, function (r) {
+        if (!r.fund_name) return 'ไม่มีชื่อประเภทเงิน';
+        r.report_group = String(r.report_group || '').toUpperCase();
+        return ['BUDGET', 'INTERFACE'].indexOf(r.report_group) === -1 ? 'กลุ่มในรายงานต้องเป็น BUDGET หรือ INTERFACE' : '';
+      });
+      logAudit_(s, 'IMPORT', 'Refs', '', null, { types: res.types, funds: res.funds });
+      return ok_(res);
+    });
+  } catch (e) { return err_(e.message); }
+}
+
+/* ============================ ค่าเสื่อมราคา ========================== */
+// ใช้ค่าที่บันทึกไว้ก่อน (accum_dep) — ถ้าว่างและรู้วันที่ได้มา+อายุใช้งาน จึงคำนวณแบบเส้นตรง เหลือ 1 บาท; คำนวณไม่ได้คืน null
+function accumDep_(a, type, fy) {
+  if (a.accum_dep !== '' && a.accum_dep != null && !isNaN(Number(a.accum_dep))) return Number(a.accum_dep);
+  const price = num_(a.price);
+  if (String(a.is_low) === 'Y') return Math.max(price - 1, 0);
+  const life = Number(type && type.life_years) || 0;
+  if (!life || !isValidISODate_(a.acquire_date)) return null;
+  const d = new Date(a.acquire_date + 'T12:00:00');
+  let m0 = d.getFullYear() * 12 + d.getMonth(); if (d.getDate() > DEP_CUTOFF_DAY) m0++;
+  const m1 = (Number(fy) - 543) * 12 + 8; // สิ้นเดือน ก.ย. ของปีงบประมาณ
+  const used = Math.max(0, m1 - m0 + 1);
+  return Math.round(Math.min(Math.max(price - 1, 0), (price - 1) * used / (life * 12)) * 100) / 100;
+}
+
+/* ============================ สรุปรายงานตรวจสอบ ====================== */
+function isBuildingClass_(c) { return /^(อาคาร|สิ่งปลูกสร้าง|ที่ดิน)/.test(String(c || '').trim()); }
+function getReportSummary(token, requestedOrgId, fy) {
+  try {
+    const s = requireAuth_(token); requireRole_(s, [ROLES.CENTRAL_ADMIN, ROLES.ORG_ADMIN]);
+    const orgId = resolveWriteOrg_(s, requestedOrgId); fy = Number(fy) || inspectYear_();
+    const types = assetCtx_().types, byType = {}; Object.keys(types).forEach(function (k) { byType[k] = types[k]; });
+    const out = { fy: fy, groups: {}, noDep: 0 };
+    ['ครุภัณฑ์', 'อาคารและสิ่งปลูกสร้าง'].forEach(function (g) {
+      out.groups[g] = { lines: 0, units: 0, cost: 0, accum: 0, status: {}, found: { พบ: 0, ไม่พบ: 0, ยังไม่ตรวจ: 0 }, notFoundCost: 0 };
+    });
+    readActive_('Assets', orgId).forEach(function (a) {
+      if (a.asset_status === 'จำหน่ายแล้ว') return;
+      const g = out.groups[isBuildingClass_(a.report_class) ? 'อาคารและสิ่งปลูกสร้าง' : 'ครุภัณฑ์'];
+      const price = num_(a.price), dep = accumDep_(a, byType[a.type_code], fy);
+      if (dep === null) out.noDep++;
+      g.lines++; g.units += num_(a.qty); g.cost += price; g.accum += dep || 0;
+      const st = a.asset_status || 'ปกติ'; g.status[st] = g.status[st] || { lines: 0, cost: 0 };
+      g.status[st].lines++; g.status[st].cost += price;
+      const f = String(a.inspect_year) === String(fy) && a.found ? a.found : 'ยังไม่ตรวจ';
+      g.found[f]++; if (f === 'ไม่พบ') g.notFoundCost += price;
+    });
+    return ok_(out);
+  } catch (e) { return err_(e.message); }
+}
+
+/* ============================ ข้อมูลสำหรับส่งออกรายงาน ================ */
+// หน้าเว็บสร้างไฟล์ .xlsx ตามแบบรายงานผลการตรวจสอบพัสดุเอง (ไม่ต้องมีไฟล์ต้นแบบ)
+function getReportData(token, requestedOrgId, fy) {
+  try {
+    const s = requireAuth_(token); requireRole_(s, [ROLES.CENTRAL_ADMIN, ROLES.ORG_ADMIN]);
+    const orgId = resolveWriteOrg_(s, requestedOrgId); fy = Number(fy) || inspectYear_();
+    const org = readActive_('Organizations').filter(function (o) { return String(o.org_id) === orgId; })[0], types = assetCtx_().types;
+    const list = readActive_('Assets', orgId).filter(function (a) { return a.asset_status !== 'จำหน่ายแล้ว'; }).map(function (a) {
+      const o = slimAsset_(a), d = accumDep_(a, types[a.type_code], fy);
+      o.dep = d === null ? '' : d; o.found_fy = String(a.inspect_year) === String(fy) ? a.found : ''; return o;
+    });
+    try { withLock_(8000, function () { logAudit_(s, 'EXPORT', 'Report', String(fy), null, { rows: list.length }); }); } catch (x) {}
+    return ok_({ org: pubOrg_(org), fy: fy, assets: list });
+  } catch (e) { return err_(e.message); }
+}
+
+// ประวัติการเปลี่ยนแปลงของครุภัณฑ์รายการเดียว (จาก AuditLogs) — ทุกบทบาทในหน่วยงานดูได้
+function getAssetHistory(token, requestedOrgId, assetId) {
+  try {
+    const s = requireAuth_(token);
+    const orgId = resolveWriteOrg_(s, requestedOrgId);
+    if (!readActive_('Assets', orgId).some(function (a) { return String(a.id) === String(assetId); })) throw new Error('ไม่พบรายการครุภัณฑ์');
+    const rows = readSheet_('AuditLogs').filter(function (r) { return r.module === 'Assets' && String(r.record_id) === String(assetId) && String(r.org_id) === orgId; });
+    rows.sort(function (a, b) { return String(b.ts).localeCompare(String(a.ts)) || (b._row - a._row); }); // เวลาเท่ากัน → แถวใหม่กว่าขึ้นก่อน
+    return ok_(rows.slice(0, 60).map(function (r) { return { ts: r.ts, user_name: r.user_name, action: r.action, before_json: r.before_json, after_json: r.after_json }; }));
+  } catch (e) { return err_(e.message); }
+}
+
+function ping() { return ok_({ t: nowStr_(), v: '1.0', db: !!PROP.getProperty(DB_KEY) }); }
