@@ -290,3 +290,20 @@ These are static source inventories and migration planning artifacts, not a clai
 - Cloudflare remains unprovisioned.
 - No paid resources were created.
 - Legacy GAS deployment and Sheets remain untouched.
+
+
+## Business-rule trace checkpoint — 2026-12-15
+
+Added source-traced contracts:
+- `docs/source-audit/10-stock-transaction-contract.md`: receive, issue, adjust/expire, idempotency, hospital request receipt effects, rollback behavior, and target ACID requirements.
+- `docs/source-audit/11-auth-session-contract.md`: PIN login, session invalidation, tenant resolution, role checks, and target security requirements.
+
+Important source findings:
+- Current session TTL is refreshed on every authenticated request; it is an 8-hour inactivity/sliding timeout, not a strict absolute 8-hour lifetime.
+- `saveReceive` and `saveIssue` have no explicit role check in their function bodies beyond authentication and organization scope; `saveAdjust` requires org_admin or central_admin.
+- Medicine catalog writes through `writeRecord` require org_admin; central_admin is not allowed through that path.
+- Legacy stock writes rely on a global ScriptLock and compensating rollback. Target implementation must use PostgreSQL ACID transactions and row-level locks.
+- Legacy FEFO comparison uses exact medicine name matching; decide canonical medicine identity only after profiling duplicates and missing IDs.
+- Hospital request received quantities and statuses are updated inside the receive workflow and must be atomic with inventory/ledger writes.
+
+No SQL schema or data has been deployed. Supabase currently reports ACTIVE_HEALTHY with no public tables, no Edge Functions, and no migrations. Cloudflare remains unprovisioned. GAS remains untouched.
