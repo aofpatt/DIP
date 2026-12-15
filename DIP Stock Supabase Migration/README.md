@@ -314,3 +314,12 @@ No SQL schema or data has been deployed. Supabase currently reports ACTIVE_HEALT
 Added `docs/source-audit/12-data-access-mutation-matrix.md`, a static trace of authentication markers, explicit role gates, literal collection references, and write primitives across backend functions. This is a discovery aid, not a final authorization proof; indirect helper access and dynamic table references still require manual review.
 
 Current verified infrastructure remains unchanged: Supabase ACTIVE_HEALTHY, public schema empty, no Edge Functions, no migrations; Cloudflare not provisioned; no paid resources created; GAS remains untouched.
+
+
+## Route parity and schema design checkpoint — 2026-12-15
+
+Added:
+- `docs/source-audit/13-route-and-feature-parity-test-plan.md`: route groups, legacy workflows, negative authorization tests, and PDF/print/Excel/UI parity gates.
+- `docs/source-audit/14-postgres-schema-rls-design-draft.md`: logical model, tenant/RLS boundaries, auth direction, ACID transaction requirements, and explicit blockers before SQL.
+
+The schema document is intentionally a draft and has not been applied. The missing prerequisite is a non-destructive export/profile of actual GAS rows. Without it, SQL type precision, uniqueness, nullability, foreign keys, malformed legacy values, and import mappings cannot be verified. Do not fabricate those facts or cut over on an unprofiled schema.
