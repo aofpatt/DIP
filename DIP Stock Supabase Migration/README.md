@@ -728,3 +728,50 @@ Added `docs/architecture/05-sql-v1-auth-rls-design.md` (commit: `6942edee9d40fbd
 - GitHub: public repository; no secrets or private user/patient data committed.
 - Legacy GAS, spreadsheets and backups: untouched.
 - Cost: no paid resources intentionally created.
+
+
+## Release checkpoint — 2026-12-15 (operational web build deployed)
+
+### Current deployment
+- Cloudflare Pages project: `dip-stock` (Free static hosting).
+- Stable project URL: `https://dip-stock.pages.dev`.
+- Latest production deployment: `85a209e0-582f-4d0c-b82a-516da5fab375`.
+- Deployment status verified: `success`.
+- Latest uploaded assets: `index.html`, `styles.css`, `app.js`, `config.js`.
+- Supabase project: `eqavgpzncnfdqvkgwywc` (Free, Singapore).
+- Latest database state: 27 public tables; RLS enabled on all 27; 62 policies.
+- Active Edge Functions: `auth-login` v6, `bootstrap-owner` v3, `manage-user` v3.
+- Database migrations through `20261215001600` have been applied.
+
+### Functional areas implemented in the current web build
+- First-owner bootstrap form (one-time secret is carried in URL fragment and removed from browser address after loading).
+- Login with service-unit code + username + password, Supabase Auth session stored in sessionStorage.
+- Tenant dashboard and medicine catalogue.
+- Central catalogue creation for the first platform administrator; unit-level catalogue linking.
+- Multi-line stock receiving and issuing forms.
+- Server-side FEFO issue allocation, moving weighted average valuation, lot costs, idempotent posting keys.
+- Opening stock workflow for unit admins.
+- Stock-on-hand, lot/expiry lists, expiry write-off request and dual-control approval.
+- Adjustment request and approval with requester/approver separation.
+- Hospital requisition multi-line form and request tracking.
+- User administration (create, deactivate, role changes, password reset endpoint).
+- Unit profile, report signatories, source settings, audit log.
+- Twelve legacy report families are represented in the report hub; print/PDF and XLSX export pathways are present.
+
+### Important limitations — not yet accepted as production-ready
+- No tenant, owner account, medicine master data, or real inventory has been created. The first-owner setup is deliberately not completed with guessed service-unit information.
+- Browser-level end-to-end testing with real test users and two tenants has not been completed. Do not treat the UI deploy status as proof that all business workflows pass.
+- The current first release supports core stock workflows; stock count sessions, full requisition partial-receipt lifecycle, document archive uploads, barcode scanning, complete fiscal reconciliation and some report-specific filters still need implementation/verification.
+- XLSX export and print views have been implemented but have not yet been validated against representative real records.
+- Supabase lint currently reports six warnings for authenticated users executing SECURITY DEFINER RPCs. These RPCs are intentionally callable only because each performs its own `auth.uid()`, tenant-membership and role checks; they require continued security review and authenticated-session tests.
+- No production backup/restore drill has been completed. Legacy GAS remains untouched.
+
+### First-use setup
+- The owner must complete the one-time bootstrap using the private setup URL delivered directly in the ChatGPT conversation. Never add that URL/token to GitHub, documentation, screenshots, or shared chats.
+- During setup, enter the real service-unit code and name, choose the initial username and a strong password (12+ characters). The bootstrap credential is deleted from the database after successful setup.
+- After successful setup, sign in through the stable project URL. The one-time bootstrap link must not be reused or shared.
+
+### Safety / billing
+- Only existing Supabase Free project and Cloudflare Pages Free static hosting are used.
+- No paid Supabase branches, Workers add-ons, storage buckets, or other paid services were intentionally created.
+- Legacy GAS project and its spreadsheets remain unchanged.
