@@ -735,9 +735,9 @@ Added `docs/architecture/05-sql-v1-auth-rls-design.md` (commit: `6942edee9d40fbd
 ### Current deployment
 - Cloudflare Pages project: `dip-stock` (Free static hosting).
 - Stable project URL: `https://dip-stock.pages.dev`.
-- Latest production deployment: `85a209e0-582f-4d0c-b82a-516da5fab375`.
+- Latest production deployment: `248b5a89-a8e3-4cf1-8d5f-8e8436eb5a5f` (verified `success`).
 - Deployment status verified: `success`.
-- Latest uploaded assets: `index.html`, `styles.css`, `app.js`, `config.js`.
+- Latest uploaded assets: `index.html`, `styles.css`, `app.js` (55,387 bytes), `config.js`.
 - Supabase project: `eqavgpzncnfdqvkgwywc` (Free, Singapore).
 - Latest database state: 27 public tables; RLS enabled on all 27; 62 policies.
 - Active Edge Functions: `auth-login` v6, `bootstrap-owner` v3, `manage-user` v3.
@@ -775,3 +775,12 @@ Added `docs/architecture/05-sql-v1-auth-rls-design.md` (commit: `6942edee9d40fbd
 - Only existing Supabase Free project and Cloudflare Pages Free static hosting are used.
 - No paid Supabase branches, Workers add-ons, storage buckets, or other paid services were intentionally created.
 - Legacy GAS project and its spreadsheets remain unchanged.
+
+
+### Final verification checkpoint — 2026-12-15 07:23 UTC
+- Re-deployed latest web assets to Cloudflare Pages; latest deployment ID `248b5a89-a8e3-4cf1-8d5f-8e8436eb5a5f`, stage `deploy=success`.
+- Verified Supabase: 27/27 public tables have RLS; 62 RLS policies.
+- Verified browser role cannot insert/update stock ledger rows or directly update tenant medicine valuation quantity / average cost.
+- Verified three Edge Functions are active: `auth-login` v6, `bootstrap-owner` v3, `manage-user` v3.
+- Verified no tenant or stock transactions exist yet; one hashed one-time bootstrap credential is present. Plaintext token is not stored in the database or repository.
+- Remaining release gate: owner completes one-time setup, then execute real browser tests with owner/staff accounts, tenant isolation, stock receipt/issue, approval, reports, XLSX/print, and backup/restore before declaring full production acceptance.
