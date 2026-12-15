@@ -608,3 +608,45 @@ The five foundational owner choices before SQL v1 are:
 4. Only after review, apply the first schema migration to the existing Free Supabase project and verify it.
 5. Build and test auth + tenant onboarding + medicine catalogue before stock transactions.
 6. Preserve the legacy GAS system unchanged until new-system acceptance and explicit authorization.
+
+
+## Owner decision confirmation + SQL/RLS design checkpoint — 2026-12-15
+
+The product owner explicitly confirmed all five foundational decisions:
+1. Login: service-unit code + username + password.
+2. Medicine catalogue: central reference catalogue + tenant-specific configuration.
+3. Staff: may receive and issue; stock adjustments require Admin approval.
+4. Valuation: Moving Weighted Average, while retaining acquisition cost per lot.
+5. V1: online-only core inventory first; LINE, DIP Buddy and offline capabilities are deferred.
+
+Updated `docs/product/04-decision-register.md` to mark these choices confirmed.
+- Decision register commit: `9fda4259faf7dc515f05f4db2f59687032213711`
+
+Added `docs/architecture/05-sql-v1-auth-rls-design.md` (commit: `6942edee9d40fbda4f324e9dc2f6ddb693d5d111`). It specifies the initial PostgreSQL object boundary, tenant-aware authentication requirements, role model, RLS policy boundaries, moving weighted-average valuation contract, fixed stock RPC contracts, and security acceptance tests.
+
+### Important implementation notes
+- Supabase Auth password sign-in normally expects an email identifier. The design explicitly requires validating a secure server-side mapping/exchange for unit-code + username login before implementation; no unsupported custom JWT or unsafe synthetic identity assumption.
+- Weighted average is stored at tenant-medicine level; actual receipt/lot costs remain preserved.
+- Staff receive/issue permissions and admin approval for adjustments are confirmed and must be enforced server-side and by database policies.
+- LINE, DIP Buddy and offline stock mutation are out of V1 scope; do not add their secrets, jobs or offline queue to the initial release.
+- Multiple stock locations remain supported in the model, with one default location at tenant onboarding; finer policies can be finalized during the stock slice.
+
+### Current milestone/status
+- Owner's five foundational decisions: **confirmed**.
+- Product/UX specification: **drafted; update to reflect confirmed scope is pending**.
+- Domain model/ERD: **drafted; update to reflect confirmed scope is pending**.
+- SQL v1 + Auth/RLS design: **review draft created; not executable/applied**.
+- Supabase: **Free, existing project, schema still empty**.
+- Edge Functions: **none deployed**.
+- Cloudflare: **not provisioned**.
+- Legacy GAS: **unchanged and remains available**.
+- No paid resources or branches created.
+
+### Next actions — resume here
+1. Validate supported Supabase Auth flow for unit-code + username + password, without inventing a custom JWT or exposing service-role credentials.
+2. Refine the first migration's exact constraints, enum definitions, helper-function ownership and RLS tests.
+3. Produce an executable SQL migration v1 and automated policy tests for review; do not apply until review.
+4. After review, apply schema to the existing Free Supabase project and verify with least-privilege test identities.
+5. Build auth + tenant onboarding + medicine catalogue vertical slice, then stock transactions.
+6. Keep Cloudflare/Supabase on free plans only. Ask before any action that may incur charges.
+7. Do not modify, disable or delete legacy GAS until the new system passes acceptance and the owner explicitly authorizes transition.
