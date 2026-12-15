@@ -323,3 +323,14 @@ Added:
 - `docs/source-audit/14-postgres-schema-rls-design-draft.md`: logical model, tenant/RLS boundaries, auth direction, ACID transaction requirements, and explicit blockers before SQL.
 
 The schema document is intentionally a draft and has not been applied. The missing prerequisite is a non-destructive export/profile of actual GAS rows. Without it, SQL type precision, uniqueness, nullability, foreign keys, malformed legacy values, and import mappings cannot be verified. Do not fabricate those facts or cut over on an unprofiled schema.
+
+
+## Free-tier and data-access checkpoint — 2026-12-15
+
+Added operations documents:
+- `docs/operations/15-free-tier-operational-limitations.md`
+- `docs/operations/16-legacy-data-export-import-runbook.md`
+
+A Supabase development branch cost quote returned US$0.01344/hour, so no branch was created under the user's free-only rule. Supabase Free excludes automatic backups and branching and may pause after one week of inactivity; application-managed backup/restore and operational checks are mandatory. Cloudflare static asset delivery can remain on the free path; avoid Worker proxy logic unless needed.
+
+**Current blocker to safe SQL finalization and data import:** no read-only export/profile of the live GAS spreadsheet has been supplied or is accessible through the connected tools. Do not invent uniqueness, nullability, precision, foreign keys, or silently coerce malformed legacy rows. The runbook describes a minimized, secret-redacted export; do not place live data or credentials in this public GitHub repository.
