@@ -161,7 +161,7 @@ async function runReport(){
  const from=$("reportFrom")?.value||"",to=$("reportTo")?.value||"",key=state.report;let rows=[];
  if(["register","issueslip","recvslip","stockcard","fiscal","fycmp","consume","ratio","safety"].includes(key)){
   let q=tenantQuery("stock_movements","id,tenant_medicine_id,lot_id,document_id,movement_type,quantity_in,quantity_out,unit_cost,movement_value,balance_after,created_at,stock_documents(document_no,document_type,document_date,source_name,destination_name,requester_name,department,purpose),stock_lots(lot_number,expiry_date)");
-  if(from)q=q.gte("created_at",from+"T00:00:00");if(to)q=q.lte("created_at",to+"T23:59:59");
+  if(key!=="stockcard"){if(from)q=q.gte("created_at",from+"T00:00:00");if(to)q=q.lte("created_at",to+"T23:59:59");}
   const {data,error}=await q.order("created_at");if(error)throw error;rows=data||[];
  }
  if(key==="expiry")return await renderExpiryReport();
@@ -187,8 +187,12 @@ function renderStockCardReport(rows){
  $("cardMedicine").addEventListener("change",()=>drawStockCard(rows));
 }
 function drawStockCard(rows){
- const id=$("cardMedicine")?.value;let bal=0;const selected=rows.filter(r=>r.tenant_medicine_id===id);
- const out=selected.map(r=>{bal+=Number(r.quantity_in)-Number(r.quantity_out);return '<tr><td>'+thaiDate(r.stock_documents?.document_date||r.created_at.slice(0,10))+'</td><td>'+esc(r.stock_documents?.document_no||"-")+'</td><td>'+esc(r.stock_lots?.lot_number||"-")+'</td><td>'+num(r.quantity_in)+'</td><td>'+num(r.quantity_out)+'</td><td><b>'+num(bal)+'</b></td></tr>'});
+ const id=$("cardMedicine")?.value,from=$("reportFrom")?.value||"",to=$("reportTo")?.value||"";
+ let bal=0;const selected=rows.filter(r=>r.tenant_medicine_id===id).sort((a,b)=>String(a.stock_documents?.document_date||a.created_at).localeCompare(String(b.stock_documents?.document_date||b.created_at)));
+ const visible=selected.filter(r=>{const d=r.stock_documents?.document_date||r.created_at.slice(0,10);if(from&&d<from)return (bal+=Number(r.quantity_in)-Number(r.quantity_out)),false;return !to||d<=to});
+ const opening=bal;
+ const out=visible.map(r=>{bal+=Number(r.quantity_in)-Number(r.quantity_out);return '<tr><td>'+thaiDate(r.stock_documents?.document_date||r.created_at.slice(0,10))+'</td><td>'+esc(r.stock_documents?.document_no||"-")+'</td><td>'+esc(r.stock_lots?.lot_number||"-")+'</td><td>'+num(r.quantity_in)+'</td><td>'+num(r.quantity_out)+'</td><td><b>'+num(bal)+'</b></td></tr>'});
+ if(from)out.unshift('<tr><td colspan="5" class="num"><b>ยอดยกมา ณ ก่อนวันที่ '+thaiDate(from)+'</b></td><td><b>'+num(opening)+'</b></td></tr>');
  $("cardRows").innerHTML=table(["วันที่","เลขที่เอกสาร","Lot","รับ","จ่าย","คงเหลือ"],out);
 }
 function renderSlipReport(rows){
