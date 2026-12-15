@@ -175,7 +175,7 @@ grant execute on function public.record_login_failure(uuid,text,text) to service
 
 create or replace function public.set_updated_at()
 returns trigger language plpgsql set search_path = public, pg_temp
-as $fn$$ begin new.updated_at = now(); return new; end $fn$;
+as $fn$ begin new.updated_at = now(); return new; end $fn$;
 
 create trigger tenants_updated_at before update on public.tenants for each row execute function public.set_updated_at();
 create trigger user_profiles_updated_at before update on public.user_profiles for each row execute function public.set_updated_at();
@@ -186,7 +186,7 @@ create trigger stock_locations_updated_at before update on public.stock_location
 
 create or replace function public.is_tenant_member(target_tenant uuid)
 returns boolean language sql stable security definer set search_path = public, pg_temp
-as $fn$$ select exists (
+as $fn$ select exists (
   select 1 from public.tenant_memberships m
   join public.tenants t on t.id = m.tenant_id
   where m.tenant_id = target_tenant and m.user_id = auth.uid()
@@ -195,7 +195,7 @@ as $fn$$ select exists (
 
 create or replace function public.has_tenant_role(target_tenant uuid, allowed_roles text[])
 returns boolean language sql stable security definer set search_path = public, pg_temp
-as $fn$$ select exists (
+as $fn$ select exists (
   select 1 from public.tenant_memberships m
   join public.tenants t on t.id = m.tenant_id
   where m.tenant_id = target_tenant and m.user_id = auth.uid()
@@ -204,7 +204,7 @@ as $fn$$ select exists (
 
 create or replace function public.has_platform_grant(required_grant text)
 returns boolean language sql stable security definer set search_path = public, pg_temp
-as $fn$$ select exists (
+as $fn$ select exists (
   select 1 from public.platform_grants g
   where g.user_id = auth.uid() and g.grant_code = required_grant
 ) $fn$;
@@ -267,7 +267,7 @@ alter table public.bootstrap_state enable row level security;
 
 create or replace function public.claim_initial_bootstrap()
 returns boolean language plpgsql security definer set search_path = public, pg_temp
-as $fn$$
+as $fn$
 declare inserted_id smallint;
 begin
   insert into public.bootstrap_state(id, status) values (1, 'IN_PROGRESS')
@@ -277,12 +277,12 @@ end $fn$;
 
 create or replace function public.release_initial_bootstrap()
 returns void language sql security definer set search_path = public, pg_temp
-as $fn$$ delete from public.bootstrap_state where id = 1 and status = 'IN_PROGRESS' $fn$;
+as $fn$ delete from public.bootstrap_state where id = 1 and status = 'IN_PROGRESS' $fn$;
 
 create or replace function public.complete_initial_bootstrap(
   p_unit_code text, p_tenant_name text, p_user_id uuid, p_username text, p_full_name text
 ) returns uuid language plpgsql security definer set search_path = public, pg_temp
-as $fn$$
+as $fn$
 declare tenant_id uuid;
 begin
   if not exists (select 1 from public.bootstrap_state where id = 1 and status = 'IN_PROGRESS') then
