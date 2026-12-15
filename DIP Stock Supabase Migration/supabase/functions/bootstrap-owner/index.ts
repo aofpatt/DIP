@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
 
-const allowedOrigins = (Deno.env.get("ALLOWED_ORIGINS") ?? "").split(",").map((v) => v.trim()).filter(Boolean);
+const allowedOrigins = ["https://dip-stock.pages.dev", "https://1e449221.dip-stock.pages.dev"];
 const corsFor = (origin: string | null) => ({
   "Access-Control-Allow-Origin": origin && allowedOrigins.includes(origin) ? origin : "null",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
@@ -62,7 +62,7 @@ Deno.serve(async (req) => {
     if (!url || !secretKey) return Response.json({ error: "SERVICE_NOT_CONFIGURED" }, { status: 503, headers: cors });
 
     admin = createClient(url, secretKey, { auth: { autoRefreshToken: false, persistSession: false } });
-    const { data: claimedData, error: claimError } = await admin.rpc("claim_initial_bootstrap");
+    const { data: secretValid, error: secretError } = await admin.rpc("verify_initial_bootstrap_secret", { p_secret: suppliedSecret });\n    if (secretError || secretValid !== true) return Response.json({ error: "NOT_AUTHORIZED" }, { status: 401, headers: cors });\n\n    const { data: claimedData, error: claimError } = await admin.rpc("claim_initial_bootstrap");
     if (claimError || claimedData !== true) {
       return Response.json({ error: "BOOTSTRAP_ALREADY_USED_OR_LOCKED" }, { status: 409, headers: cors });
     }
