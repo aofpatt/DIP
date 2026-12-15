@@ -43,9 +43,10 @@ async function loadWorkspace(){
  if(error||!membership){await supabase.auth.signOut({scope:"local"});showAuth();return}
  const [{data:tenant},{data:profile},{data:platformGrant}]=await Promise.all([
   supabase.from("tenants").select("id,name,unit_code,address").eq("id",membership.tenant_id).single(),
-  supabase.from("user_profiles").select("full_name,position,must_change_password").eq("id",session.user.id).single()
+  supabase.from("user_profiles").select("full_name,position,must_change_password").eq("id",session.user.id).single(),
+  supabase.from("platform_grants").select("grant_code").eq("user_id",session.user.id).eq("grant_code","PLATFORM_ADMIN").maybeSingle()
  ]);
- if(!tenant){showAuth();return}state.tenant=tenant;state.membership=membership;state.profile=profile;
+ if(!tenant){showAuth();return}state.tenant=tenant;state.membership=membership;state.profile=profile;state.platformAdmin=!!platformGrant;
  $("tenantName").textContent=tenant.name;$("tenantCode").textContent=tenant.unit_code;$("userFullName").textContent=profile?.full_name||membership.username;$("userInitial").textContent=(profile?.full_name||membership.username).slice(0,1).toUpperCase();$("userRole").textContent=isAdmin()?"ผู้ดูแลหน่วยบริการ":"เจ้าหน้าที่";$("todayLabel").textContent=new Intl.DateTimeFormat("th-TH",{dateStyle:"long"}).format(new Date());
  document.querySelectorAll(".admin-only").forEach(el=>el.classList.toggle("hidden",!isAdmin()));
  showApp();await loadMedicines();await renderPage(state.page);
