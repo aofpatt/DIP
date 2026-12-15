@@ -140,6 +140,39 @@ create table public.auth_security_events (
 create index auth_security_events_created_idx on public.auth_security_events(created_at desc);
 create index auth_security_events_account_idx on public.auth_security_events(tenant_id, normalized_username, created_at desc);
 
+create or replace function public.login_source_is_limited(
+  p_tenant_id uuid, p_normalized_username text, p_source_fingerprint text
+) returns boolean
+language sql stable security definer set search_path = public, pg_temp
+as $
+  select
+    (select count(*) from public.auth_security_events e
+      where e.event_code = 'LOGIN_FAILED'
+        and e.tenant_id is not distinct from p_tenant_id
+        and e.normalized_username = p_normalized_username
+        and e.source_fingerprint = p_source_fingerprint
+        and e.created_at > now() - interval '15 minutes') >= 8
+    or
+    (select count(*) from public.auth_security_events e
+      where e.event_code = 'LOGIN_FAILED'
+        and e.source_fingerprint = p_source_fingerprint
+        and e.created_at > now() - interval '15 minutes') >= 60
+$;
+
+create or replace function public.record_login_failure(
+  p_tenant_id uuid, p_normalized_username text, p_source_fingerprint text
+) returns void
+language sql security definer set search_path = public, pg_temp
+as $
+  insert into public.auth_security_events(tenant_id, normalized_username, event_code, source_fingerprint)
+  values (p_tenant_id, p_normalized_username, 'LOGIN_FAILED', p_source_fingerprint)
+$;
+
+revoke all on function public.login_source_is_limited(uuid,text,text) from public, anon, authenticated;
+revoke all on function public.record_login_failure(uuid,text,text) from public, anon, authenticated;
+grant execute on function public.login_source_is_limited(uuid,text,text) to service_role;
+grant execute on function public.record_login_failure(uuid,text,text) to service_role;
+
 create or replace function public.set_updated_at()
 returns trigger language plpgsql set search_path = public, pg_temp
 as $$ begin new.updated_at = now(); return new; end $$;
@@ -216,6 +249,10 @@ using (tenant_id is not null and public.has_tenant_role(tenant_id, array['UNIT_A
 
 grant select on public.tenants, public.user_profiles, public.tenant_memberships, public.medicine_references,
   public.tenant_medicines, public.medicine_barcodes, public.stock_locations, public.audit_events to authenticated;
-grant select, insert, update, delete on public.tenant_medicines, public.medicine_barcodes, public.stock_locations to authenticated;
+grant insert (tenant_id, medicine_reference_id, local_code, local_name, enabled, min_stock, max_stock, reorder_level, allow_fractional, notes)
+  on public.tenant_medicines to authenticated;
+grant update (local_code, local_name, enabled, min_stock, max_stock, reorder_level, allow_fractional, notes)
+  on public.tenant_medicines to authenticated;
+grant insert, update, delete on public.medicine_barcodes, public.stock_locations to authenticated;
 grant select, insert, update, delete on public.medicine_references to authenticated;
 grant usage, select on sequence public.audit_events_id_seq, public.auth_security_events_id_seq to service_role;
