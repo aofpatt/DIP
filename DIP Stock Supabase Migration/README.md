@@ -333,7 +333,7 @@ Added operations documents:
 
 A Supabase development branch cost quote returned US$0.01344/hour, so no branch was created under the user's free-only rule. Supabase Free excludes automatic backups and branching and may pause after one week of inactivity; application-managed backup/restore and operational checks are mandatory. Cloudflare static asset delivery can remain on the free path; avoid Worker proxy logic unless needed.
 
-**Current blocker to safe SQL finalization and data import:** no read-only export/profile of the live GAS spreadsheet has been supplied or is accessible through the connected tools. Do not invent uniqueness, nullability, precision, foreign keys, or silently coerce malformed legacy rows. The runbook describes a minimized, secret-redacted export; do not place live data or credentials in this public GitHub repository.
+**Live workbook profile is now available:** see `docs/operations/17-live-workbook-data-profile.md`. The user confirmed that `Inventory` and `Transactions` are genuinely empty because the system has not entered operational use and has only undergone limited exploratory testing. This is expected, not an incomplete export. No stock-lot or transaction history needs to be migrated; do not fabricate rows. Plan an approved opening-balance workflow for the future operational start. Remaining blockers include duplicate usernames, duplicate Settings keys, orphan/test references, and reconciling the extra sheets/columns against deployed source.
 
 
 ## Live workbook profiling checkpoint — 2026-12-15
@@ -373,3 +373,35 @@ The user supplied `ระบบ DIP Stock.xlsx`. The workbook was opened and pro
 
 ### Next exact action
 Ask the user to confirm whether Inventory and Transactions were truly empty in the live spreadsheet at export time. If not, request a corrected minimized export with stock lots and transaction ledger present and all credentials, PIN hashes, personal contact details, and LINE identifiers removed. If they were genuinely empty, establish a separate approved opening-balance and historical-import strategy before any stock cutover.
+
+
+## User confirmation and data-profile checkpoint — 2026-12-15
+
+The user confirmed that the live `Inventory` and `Transactions` sheets are genuinely empty: DIP Stock has only recently been completed, is not yet in operational use, and has only undergone limited exploratory testing. This is expected, not an export failure.
+
+### Updated migration decision
+- No stock lots, on-hand balances, or transaction history need to be migrated from the current workbook.
+- Do not create synthetic Inventory or Transactions rows.
+- Migrate only validated master/configuration data and approved account data.
+- Define an explicit opening-balance workflow for the point when the unit begins using the new production system.
+- Keep test/orphan rows quarantined until their intended disposition is confirmed.
+
+### Current remaining data blockers
+1. Resolve the two duplicate username groups and define an unambiguous login identity across organizations.
+2. Resolve duplicate `Settings(org_id,key)` pairs, including conflicting values, before defining uniqueness/upsert rules.
+3. Decide the disposition of the orphan `HospitalRequestItems` row and test-scope user/settings records.
+4. Trace `HospitalRequestItems`, `Staff`, `Org`, and workbook-only columns against the exact deployed source and UI.
+5. Complete the typed import mapping and credential-reset/migration design.
+
+### Current status
+- Live workbook profile: **implemented** (read-only; sanitized aggregate report).
+- Empty Inventory/Transactions confirmation: **confirmed by user**.
+- PostgreSQL schema/RLS: **draft only; not applied**.
+- Edge Functions/frontend migration: **not implemented**.
+- Supabase: Free project remains provisioned; public schema remains empty; no application data or secrets deployed.
+- Cloudflare: no project/deployment.
+- Legacy GAS and Google Sheets: **untouched**.
+- No paid resources created.
+
+### Next exact action
+Continue source tracing for the extra sheets and schema drift, then resolve identity/settings/test-record policies before preparing the first SQL migration. Do not ask for another stock export; the user has confirmed the stock sheets are intentionally empty.
