@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
+import * as XLSX from "https://esm.sh/xlsx@0.18.5";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 
 const supabase=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{storage:window.sessionStorage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
@@ -316,9 +317,15 @@ $("content").addEventListener("input",e=>{
  if(e.target.id==="expirySearch"){const q=e.target.value.toLowerCase();document.querySelectorAll("#expiryTable tbody tr").forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(q))}
 });
 function exportVisibleTable(filename){
- const t=document.querySelector("#reportResult table")||document.querySelector("#stockTable table");if(!t){notify("ไม่มีตารางให้ส่งออก");return}
- const csv=Array.from(t.rows).map(row=>Array.from(row.cells).map(c=>'"'+c.innerText.replace(/"/g,'""')+'"').join(",")).join("\r\n");
- const blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=filename.replace(/[^\wก-๙-]/g,"_")+".csv";a.click();URL.revokeObjectURL(url);
+ const tables=[...document.querySelectorAll("#reportResult table,#stockTable table")];
+ if(!tables.length){notify("ไม่มีตารางให้ส่งออก");return}
+ const wb=XLSX.utils.book_new();
+ tables.forEach((t,i)=>{
+  const ws=XLSX.utils.table_to_sheet(t,{raw:true});
+  XLSX.utils.book_append_sheet(wb,ws,(tables.length>1?"Sheet"+(i+1):"รายงาน").slice(0,31));
+ });
+ const safe=filename.replace(/[^\wก-๙-]/g,"_");
+ XLSX.writeFile(wb,safe+".xlsx",{compression:true});
 }
 async function printDocument(docNo){
  const {data,error}=await tenantQuery("stock_documents","id,document_no,document_type,document_date,source_name,destination_name,requester_name,receiver_name,department,purpose,notes,stock_document_lines(quantity,unit_code,unit_cost,line_value,tenant_medicine_id,lot_id)").eq("document_no",docNo).single();if(error)throw error;
