@@ -228,3 +228,32 @@ Commits:
 5. Publish the complete function-to-API matrix and parity checklist. Only then propose PostgreSQL schema/RLS for review.
 6. Before the next substantial checkpoint, update this README with exact progress, tests, commit SHAs, and any blockers.
 
+
+
+## API signature audit checkpoint — 2026-12-15
+
+### New artifact
+- `docs/source-audit/04-api-signature-map.md` maps all 57 unique literal frontend operation names to their backend signatures and source line numbers, plus frontend call-site line numbers.
+- Commit: `4a80a55d8dea8bdf6973b1a54e6541ff8018f9c2`.
+
+### Additional verified risks
+- `writeRecord(token, payload)` is a generic table/mode/record mutation interface; do not reproduce as unrestricted generic database write.
+- `restoreRecord` and `purgeRecord` accept a sheet/table name; enforce strict allowlists or replace with typed operations.
+- `getRegistrationInfo` and `submitRegistration` are public registration-token flows, distinct from authenticated session operations.
+- `loginUser` is a credential entry point without session token; design credential migration and throttling separately.
+- `ping` is unauthenticated and exposes legacy DB readiness metadata; reassess public health response.
+- `doBackup`, `doTrigger`, `resetOrgData`, and global configuration functions are high-impact and require verified role gates, audit and confirmation.
+- Backend `markNotificationRead` exists but was not found in the 57 literal frontend operation names; determine whether unused, dynamic or obsolete.
+
+### Current milestone
+- Function declaration inventory: **implemented as lexical index; semantic classification still in progress**.
+- Frontend API bridge inventory: **implemented**.
+- Literal API signature/call-site map: **implemented**.
+- GAS dependency occurrence inventory: **implemented**.
+- Full behavior/data access audit: **in progress**.
+- Database schema/RLS/API implementation: **not started**; no SQL has been applied.
+- Supabase and Cloudflare state unchanged; no application data or secrets deployed.
+- Legacy GAS remains untouched.
+
+### Next exact action
+Trace the 57 operations' complete implementations for authorization, organization scope, read/write tables, input validation, return shapes, idempotency and external side effects. Then trace the remaining backend-only functions and each individual GAS service call site. Continue with the verified data dictionary and test/parity matrix. Do not apply SQL until this evidence is complete.
