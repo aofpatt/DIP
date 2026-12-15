@@ -161,7 +161,7 @@ async function runReport(){
  const from=$("reportFrom")?.value||"",to=$("reportTo")?.value||"",key=state.report;let rows=[];
  if(["register","issueslip","recvslip","stockcard","fiscal","fycmp","consume","ratio","safety"].includes(key)){
   let q=tenantQuery("stock_movements","id,tenant_medicine_id,lot_id,document_id,movement_type,quantity_in,quantity_out,unit_cost,movement_value,balance_after,created_at,stock_documents(document_no,document_type,document_date,source_name,destination_name,requester_name,department,purpose),stock_lots(lot_number,expiry_date)");
-  if(key!=="stockcard"){if(from)q=q.gte("created_at",from+"T00:00:00");if(to)q=q.lte("created_at",to+"T23:59:59");}
+  if(!["stockcard","fiscal","fycmp"].includes(key)){if(from)q=q.gte("created_at",from+"T00:00:00");if(to)q=q.lte("created_at",to+"T23:59:59");}
   const {data,error}=await q.order("created_at");if(error)throw error;rows=data||[];
  }
  if(key==="expiry")return await renderExpiryReport();
@@ -235,12 +235,26 @@ function renderConsumptionReport(rows,key){
 }
 function fiscalYear(date){const d=new Date(date+"T00:00:00");return d.getMonth()>=9?d.getFullYear()+544:d.getFullYear()+543}
 function renderFiscalReport(rows,key){
- const totals={};rows.forEach(r=>{const d=r.stock_documents?.document_date||r.created_at.slice(0,10),fy=fiscalYear(d),q=(new Date(d+"T00:00:00").getMonth()+3)%12;const quarter=Math.floor(q/3)+1;const id=r.tenant_medicine_id;const k=fy+"|"+id;const x=totals[k]??={fy,id,receive:0,issue:0,adjust:0};x.receive+=Number(r.quantity_in);x.issue+=Number(r.quantity_out);if(r.movement_type.startsWith("ADJUST"))x.adjust+=Number(r.quantity_in)-Number(r.quantity_out)});
- const data=Object.values(totals).sort((a,b)=>a.fy-b.fy||medName(a.id).localeCompare(medName(b.id),"th"));
- const years=Array.from(new Set(data.map(x=>x.fy))).sort((a,b)=>b-a);let display=data;
- if(key==="fycmp"&&years.length>=2){display=data.filter(x=>x.fy===years[0]||x.fy===years[1])}
- const trs=display.map(r=>'<tr><td>'+r.fy+'</td><td>'+esc(medName(r.id))+'</td><td>'+num(r.receive)+'</td><td>'+num(r.issue)+'</td><td>'+num(r.adjust)+'</td><td>'+num(r.receive-r.issue+r.adjust)+'</td></tr>');
- $("reportResult").innerHTML='<div class="report-meta">ปีงบประมาณไทย 1 ต.ค. – 30 ก.ย. · ปีที่มีข้อมูล '+years.join(", ")+'</div>'+table(["ปีงบประมาณ","เวชภัณฑ์","รับ","จ่าย","ปรับ","สุทธิในปี"],trs);state.reportRows=display;
+ const byYear={};const firstFY=rows.length?Math.min(...rows.map(r=>fiscalYear(r.stock_documents?.document_date||r.created_at.slice(0,10)))):fiscalYear(today());
+ const openingByMedicine={};
+ rows.forEach(r=>{
+  const d=r.stock_documents?.document_date||r.created_at.slice(0,10),fy=fiscalYear(d),id=r.tenant_medicine_id;
+  const startYear=fy-544;const startDate=(startYear+"-10-01");
+  const k=fy+"|"+id;const x=byYear[k]??={fy,id,opening:0,receive:0,issue:0,adjust:0,q1:0,q2:0,q3:0,q4:0};
+  const delta=Number(r.quantity_in)-Number(r.quantity_out);
+  if(d<startDate)x.opening+=delta;
+  else{
+   x.receive+=Number(r.quantity_in);x.issue+=Number(r.quantity_out);
+   if(String(r.movement_type).startsWith("ADJUST"))x.adjust+=delta;
+   const month=Number(d.slice(5,7));const q=month>=10?1:month<=3?2:month<=6?3:4;x["q"+q]+=delta;
+  }
+ });
+ const data=Object.values(byYear).sort((a,b)=>a.fy-b.fy||medName(a.id).localeCompare(medName(b.id),"th"));
+ const years=Array.from(new Set(data.map(x=>x.fy))).sort((a,b)=>b-a);
+ let display=data;
+ if(key==="fycmp"&&years.length>=2)display=data.filter(x=>x.fy===years[0]||x.fy===years[1]);
+ const trs=display.map(r=>'<tr><td>'+r.fy+'</td><td>'+esc(medName(r.id))+'</td><td>'+num(r.opening)+'</td><td>'+num(r.receive)+'</td><td>'+num(r.issue)+'</td><td>'+num(r.adjust)+'</td><td>'+num(r.q1)+'</td><td>'+num(r.q2)+'</td><td>'+num(r.q3)+'</td><td>'+num(r.q4)+'</td><td><b>'+num(r.opening+r.receive-r.issue+r.adjust)+'</b></td></tr>');
+ $("reportResult").innerHTML='<div class="report-meta">ปีงบประมาณไทย 1 ต.ค. – 30 ก.ย. · ปีที่มีข้อมูล '+years.join(", ")+'</div>'+table(["ปีงบประมาณ","เวชภัณฑ์","ยกมา","รับ","จ่าย","ปรับ","Q1","Q2","Q3","Q4","คงเหลือ"],trs);state.reportRows=display;
 }
 async function renderUsers(){
  const {data,error}=await tenantQuery("tenant_memberships","id,user_id,username,role,status,created_at,user_profiles(full_name,position,last_login_at)").order("created_at");if(error)throw error;
