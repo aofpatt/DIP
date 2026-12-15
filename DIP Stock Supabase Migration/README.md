@@ -487,3 +487,59 @@ No re-upload is needed in this session. The user explicitly confirmed these sour
 
 ### Next exact action
 Complete screen-by-screen frontend discovery and detailed permission/workflow extraction. Then prepare the new product specification, target sitemap and UX, and domain model for approval before implementation.
+
+
+## Greenfield product/UX discovery checkpoint — 2026-12-15
+
+The user clarified the intended outcome: build a new DIP Stock product with a new database and new web application. The supplied GAS/HTML files are the latest reference sources only; do not mechanically migrate code, copy the Sheets schema, or preserve the old UI. The user also confirmed that Inventory and Transactions are genuinely empty because the legacy application has not been used operationally. No historical stock import is required; the new system needs an auditable opening-stock workflow.
+
+### Source files re-accessed and verified
+The two exact source files were retrieved from the user's Library (no re-upload required):
+- `Code DIP Stock(1).txt`: 265,225 bytes, 3,606 lines.
+- `index DIP Stock.txt`: 527,002 bytes, 5,373 physical lines in this retrieval (the prior checkpoint counted 5,372; line-ending/trailing-line counting explains the one-line difference).
+The supplied source files remain the authoritative reference baseline as confirmed by the user.
+
+### Screen/navigation discovery
+The legacy frontend's current navigation was inspected. It contains:
+- Overview/dashboard.
+- Medicine catalogue, receiving, issuing, stock, lot/expiry, and stock count.
+- Reports.
+- User administration, unit settings, central administration, and audit log.
+- User guide.
+The report catalogue includes movement register, issue/receipt slips, hospital requisition, stock card, expiry, procurement plan, stock ratio, consumption, safety stock, fiscal-year summary, and fiscal-year comparison.
+
+This is source discovery only. The new application sitemap is deliberately reorganized around tasks and workflows rather than copied one-for-one.
+
+### New artifact
+- `docs/product/02-greenfield-product-spec-ux.md`
+- Commit: `f656c7b4a0b35a694502f0deab0d8bc44d43b20e`
+
+The draft includes product principles, actors, proposed sitemap, detailed screen specifications, receive/issue/count/requisition journeys, a draft role matrix, acceptance criteria, open decisions, and recommended delivery sequence. It explicitly marks unapproved choices and does not authorize SQL or application implementation by itself.
+
+### Current milestone/status
+- Legacy source feature catalogue: **implemented as initial source-derived discovery**.
+- Frontend navigation/report catalogue: **inspected**.
+- Greenfield product/UX specification: **drafted; not approved**.
+- Permission policy: **proposed draft; owner decisions outstanding**.
+- Domain model/ERD: **not yet drafted/finalized**.
+- PostgreSQL schema/RLS: **not implemented or applied**.
+- Supabase Edge Functions: **none deployed**.
+- Frontend application: **not implemented**.
+- Cloudflare: **no project/deployment**.
+- Supabase project remains Free and empty; no paid resources created.
+- Legacy GAS deployment, source, Sheets, and backups: **untouched**.
+
+### Corrections to previous handoff wording
+- Do not ask the user to reconfirm that the source files are latest; the user has already confirmed this.
+- Do not request another workbook/export. The existing workbook is a reference/test snapshot only, not a production migration source.
+- This is a greenfield rebuild, not a production data migration or UI-preserving port.
+- The user wants detailed, beginner-friendly instructions only for actions they must personally perform; use connected tools for supported work.
+
+### Next actions — resume here
+1. Continue from `docs/product/02-greenfield-product-spec-ux.md`; do not repeat source discovery.
+2. Prepare a normalized domain model/ERD proposal with entities, relationships, lifecycle states, and invariants. Treat the legacy schema only as evidence, not as the design.
+3. Produce a decision register separating safe defaults from product-owner decisions. Avoid blocking all progress on optional integrations.
+4. After the domain model and permission policy are sufficiently resolved, prepare SQL migration v1 and RLS/RPC design for review. Do not apply schema until reviewed.
+5. Implement the first vertical slice (auth + tenant onboarding + medicine catalogue) with tests, then stock transactions.
+6. Keep all infrastructure on verified free tiers. Ask before any action that could incur a charge.
+7. Keep GAS live and untouched. Do not disable, delete, or replace it until the new system passes acceptance and the user explicitly authorizes any transition.
