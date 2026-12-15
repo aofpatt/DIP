@@ -256,3 +256,54 @@ grant update (local_code, local_name, enabled, min_stock, max_stock, reorder_lev
 grant insert, update, delete on public.medicine_barcodes, public.stock_locations to authenticated;
 grant select, insert, update, delete on public.medicine_references to authenticated;
 grant usage, select on sequence public.audit_events_id_seq, public.auth_security_events_id_seq to service_role;
+
+-- One-time owner bootstrap gate. It is inaccessible to browser roles.
+create table public.bootstrap_state (
+  id smallint primary key check (id = 1),
+  status text not null check (status in ('IN_PROGRESS','COMPLETED')),
+  updated_at timestamptz not null default now()
+);
+alter table public.bootstrap_state enable row level security;
+
+create or replace function public.claim_initial_bootstrap()
+returns boolean language plpgsql security definer set search_path = public, pg_temp
+as $$
+declare inserted_id smallint;
+begin
+  insert into public.bootstrap_state(id, status) values (1, 'IN_PROGRESS')
+  on conflict (id) do nothing returning id into inserted_id;
+  return inserted_id is not null;
+end $$;
+
+create or replace function public.release_initial_bootstrap()
+returns void language sql security definer set search_path = public, pg_temp
+as $$ delete from public.bootstrap_state where id = 1 and status = 'IN_PROGRESS' $$;
+
+create or replace function public.complete_initial_bootstrap(
+  p_unit_code text, p_tenant_name text, p_user_id uuid, p_username text, p_full_name text
+) returns uuid language plpgsql security definer set search_path = public, pg_temp
+as $$
+declare tenant_id uuid;
+begin
+  if not exists (select 1 from public.bootstrap_state where id = 1 and status = 'IN_PROGRESS') then
+    raise exception 'Bootstrap is not claimed';
+  end if;
+  insert into public.tenants(unit_code, name, status, activated_at)
+    values (upper(btrim(p_unit_code)), btrim(p_tenant_name), 'ACTIVE', now())
+    returning id into tenant_id;
+  insert into public.user_profiles(id, full_name, status)
+    values (p_user_id, btrim(p_full_name), 'ACTIVE');
+  insert into public.tenant_memberships(tenant_id, user_id, username, normalized_username, role, status)
+    values (tenant_id, p_user_id, btrim(p_username), lower(btrim(p_username)), 'UNIT_ADMIN', 'ACTIVE');
+  insert into public.stock_locations(tenant_id, location_code, name, is_default, is_active)
+    values (tenant_id, 'MAIN', 'คลังหลัก', true, true);
+  update public.bootstrap_state set status = 'COMPLETED', updated_at = now() where id = 1;
+  return tenant_id;
+end $$;
+
+revoke all on function public.claim_initial_bootstrap() from public, anon, authenticated;
+revoke all on function public.release_initial_bootstrap() from public, anon, authenticated;
+revoke all on function public.complete_initial_bootstrap(text,text,uuid,text,text) from public, anon, authenticated;
+grant execute on function public.claim_initial_bootstrap() to service_role;
+grant execute on function public.release_initial_bootstrap() to service_role;
+grant execute on function public.complete_initial_bootstrap(text,text,uuid,text,text) to service_role;
