@@ -1,11 +1,13 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
 
-const cors = {
-  "Access-Control-Allow-Origin": "null",
+const allowedOrigins = (Deno.env.get("ALLOWED_ORIGINS") ?? "").split(",").map((v) => v.trim()).filter(Boolean);
+const corsFor = (origin: string | null) => ({
+  "Access-Control-Allow-Origin": origin && allowedOrigins.includes(origin) ? origin : "null",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Vary": "Origin",
   "Content-Type": "application/json",
-};
+});
 
 const defaultKey = (jsonEnv: string | undefined, legacyEnv: string | undefined) => {
   if (legacyEnv) return legacyEnv;
@@ -23,6 +25,10 @@ const safeEqual = (a: string, b: string) => {
 };
 
 Deno.serve(async (req) => {
+  const origin = req.headers.get("origin");
+  const cors = corsFor(origin);
+  if (origin && !allowedOrigins.includes(origin)) return Response.json({ error: "ORIGIN_NOT_ALLOWED" }, { status: 403, headers: cors });
+  if (!allowedOrigins.length) return Response.json({ error: "SERVICE_NOT_CONFIGURED" }, { status: 503, headers: cors });
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return Response.json({ error: "METHOD_NOT_ALLOWED" }, { status: 405, headers: cors });
 
