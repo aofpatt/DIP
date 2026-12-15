@@ -57,9 +57,24 @@
     <aside class="sidebar">
       <div class="side-brand"><span class="small-mark">D</span><span>DIP <b>Stock</b></span></div>
       <div class="tenant-chip"><span class="status-dot"></span><div><small>หน่วยบริการ</small><strong id="tenantName">-</strong><small id="tenantCode">-</small></div></div>
-      <nav>
-        <button class="nav-item active" data-page="overview"><span>◫</span> ภาพรวม</button>
-        <button class="nav-item" data-page="medicines"><span>▤</span> ทะเบียนยา</button>
+      <nav class="nav-groups">
+        <div class="nav-label">ภาพรวม</div>
+        <button class="nav-item active" data-page="dashboard"><span>◫</span> ภาพรวม</button>
+        <div class="nav-label">งานคลังเวชภัณฑ์</div>
+        <button class="nav-item" data-page="medicines"><span>▤</span> ทะเบียนเวชภัณฑ์</button>
+        <button class="nav-item" data-page="receive"><span>↓</span> รับเข้าคลัง</button>
+        <button class="nav-item" data-page="issue"><span>↑</span> เบิกจ่าย</button>
+        <button class="nav-item" data-page="stock"><span>▣</span> คงคลัง</button>
+        <button class="nav-item" data-page="expiry"><span>⌛</span> Lot / วันหมดอายุ</button>
+        <button class="nav-item admin-only" data-page="count"><span>☷</span> ตรวจนับ / ปรับยอด</button>
+        <div class="nav-label">รายงาน</div>
+        <button class="nav-item" data-page="reports"><span>▥</span> รายงานทั้งหมด</button>
+        <div class="nav-label admin-only">ตั้งค่าและตรวจสอบ</div>
+        <button class="nav-item admin-only" data-page="users"><span>♙</span> ผู้ใช้งาน</button>
+        <button class="nav-item admin-only" data-page="settings"><span>⚙</span> ตั้งค่าหน่วยบริการ</button>
+        <button class="nav-item admin-only" data-page="auditlog"><span>◷</span> ประวัติ / Audit Log</button>
+        <div class="nav-label">ช่วยเหลือ</div>
+        <button class="nav-item" data-page="guide"><span>?</span> คู่มือใช้งาน</button>
       </nav>
       <div class="sidebar-bottom"><div class="user-mini"><div class="avatar" id="userInitial">U</div><div><strong id="userFullName">ผู้ใช้งาน</strong><small id="userRole">-</small></div></div><button id="logoutButton" class="logout-button">ออกจากระบบ</button></div>
     </aside>
