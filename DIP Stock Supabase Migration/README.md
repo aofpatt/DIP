@@ -257,3 +257,36 @@ Commits:
 
 ### Next exact action
 Trace the 57 operations' complete implementations for authorization, organization scope, read/write tables, input validation, return shapes, idempotency and external side effects. Then trace the remaining backend-only functions and each individual GAS service call site. Continue with the verified data dictionary and test/parity matrix. Do not apply SQL until this evidence is complete.
+
+
+## Full static source-audit checkpoint — 2026-12-15 (continued)
+
+### Verified source scan
+- Reopened the exact uploaded backend and frontend attachments through Files.
+- Backend source: 3,606 physical lines; parser found 190 unique top-level named function declarations.
+- Frontend source: 5,372 physical lines; 57 distinct literal names in `srv()`, `srvRaw()`, and `srvT()` calls.
+- Four additional dynamic maintenance names are dispatched through `mtRun_()`: `repairStructure`, `getReadinessCheck`, `checkUserHealth`, and `syncLineWebhook`.
+- Extracted exact column headers for all 15 legacy SCHEMA collections.
+- Confirmed offline queue replays a stored function name; migration must use a strict allowlist for stock operations, not generic dispatch.
+
+### New audit artifacts
+- `docs/source-audit/05-full-function-catalog.md`
+- `docs/source-audit/06-data-dictionary.md`
+- `docs/source-audit/07-api-mapping.md`
+- `docs/source-audit/08-gas-replacement-matrix.md`
+- `docs/source-audit/09-risk-register.md`
+
+### Scope and limits
+These are static source inventories and migration planning artifacts, not a claim that every business rule has been fully behavior-tested. In particular, live data profiling, full read/write semantic tracing, output fixture capture, and end-to-end test evidence remain outstanding. No SQL schema has been applied.
+
+### Next work
+1. Complete semantic tracing of every data mutation and all role/tenant checks, especially stock receive/issue/adjust, organization/user administration, registration, LINE webhook, backup, and reset.
+2. Produce route contracts with request/response schemas and authorization rules.
+3. Profile actual legacy data (without modifying it) before choosing SQL types/constraints.
+4. Review and approve normalized PostgreSQL schema and RLS before applying migrations.
+
+### Infrastructure status
+- Supabase project remains `dip-stock` (`eqavgpzncnfdqvkgwywc`); no application schema/data has been deployed.
+- Cloudflare remains unprovisioned.
+- No paid resources were created.
+- Legacy GAS deployment and Sheets remain untouched.
