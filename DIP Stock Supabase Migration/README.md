@@ -334,3 +334,42 @@ Added operations documents:
 A Supabase development branch cost quote returned US$0.01344/hour, so no branch was created under the user's free-only rule. Supabase Free excludes automatic backups and branching and may pause after one week of inactivity; application-managed backup/restore and operational checks are mandatory. Cloudflare static asset delivery can remain on the free path; avoid Worker proxy logic unless needed.
 
 **Current blocker to safe SQL finalization and data import:** no read-only export/profile of the live GAS spreadsheet has been supplied or is accessible through the connected tools. Do not invent uniqueness, nullability, precision, foreign keys, or silently coerce malformed legacy rows. The runbook describes a minimized, secret-redacted export; do not place live data or credentials in this public GitHub repository.
+
+
+## Live workbook profiling checkpoint — 2026-12-15
+
+The user supplied `ระบบ DIP Stock.xlsx`. The workbook was opened and profiled read-only. Raw values, credentials, PIN hashes, personal details, and organization identifiers were not copied into this public repository.
+
+### New artifact
+- `docs/operations/17-live-workbook-data-profile.md`
+- Commit: `2ec6ee5d415c530b8e833fe85220ec436973bbe6`
+
+### Verified aggregate findings
+- Workbook has 18 visible sheets: the 15 legacy collections plus `HospitalRequestItems`, `Staff`, and `Org`.
+- Row counts: Organizations 14; Users 27; Medicines 213; AuditLogs 280; Settings 1,504; RegistrationStates 4; RegistrationRequests 4; LineGroupCodes 1; NotificationLogs 4; ExternalSources 1; HospitalRequestItems 1. HospitalRequests, Inventory, Transactions, Documents, Procurement, Staff, and Org contain zero data rows.
+- Inventory and Transactions are empty, and the extra `Medicines.initial_stock` column is blank for all 213 medicine rows. Therefore this workbook does not establish any current lot balances, on-hand stock, or transaction history.
+- There are two case-insensitive duplicate username groups (10 user rows total), each spanning two organizations; all rows in those groups are org_admin. Username cannot be treated as globally unique without changing/disambiguating the legacy login behavior.
+- Users has 27 populated legacy PIN hashes; RegistrationRequests has 4 more. Four Users rows have blank org_id; one populated Users org reference does not match an Organizations row.
+- Settings has 20 distinct keys, 29 blank org_id rows, and 88 duplicate (org_id,key) pairs (84 tenant, 3 GLOBAL, 1 blank scope). Four duplicate pairs have conflicting values.
+- The workbook contains non-empty LINE channel secret, LINE access token, and Gemini API key values. Values were not disclosed or committed. Treat credentials as sensitive; rotate if active.
+- One HospitalRequestItems row is orphaned from the empty HospitalRequests parent sheet and stores org_id as a number rather than text.
+- Medicines has no populated barcode or medicine_code values; all 213 records belong to one organization.
+- AuditLogs JSON values inspected were valid. Medicine unit prices have one- or two-decimal precision; the single HospitalRequestItems avg_monthly_use value has 16 decimal places. A small number of user profile values have non-string types.
+- Header additions were found in Medicines, Inventory, and HospitalRequests; three additional sheets need source-code usage tracing.
+
+### Consequences
+- Do not finalize stock table constraints, balances, stock import, or production cutover from this workbook.
+- Confirm whether the empty Inventory and Transactions tabs genuinely reflect the live GAS spreadsheet at export time or whether the export is incomplete.
+- Resolve duplicate usernames, duplicate Settings keys, orphan references, and the additional sheets before finalizing schema and import rules.
+- Do not upload the original workbook or raw data to public GitHub.
+
+### Status after profiling
+- Live workbook structural/data-quality profile: **implemented** (read-only; aggregate report only).
+- PostgreSQL schema/RLS: **draft only; not applied**.
+- Supabase: existing Free project remains provisioned; no application tables/data/secrets deployed.
+- Cloudflare: no project/deployment.
+- Legacy GAS and Google Sheets: untouched.
+- No paid resources created.
+
+### Next exact action
+Ask the user to confirm whether Inventory and Transactions were truly empty in the live spreadsheet at export time. If not, request a corrected minimized export with stock lots and transaction ledger present and all credentials, PIN hashes, personal contact details, and LINE identifiers removed. If they were genuinely empty, establish a separate approved opening-balance and historical-import strategy before any stock cutover.
