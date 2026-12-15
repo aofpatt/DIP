@@ -64,3 +64,46 @@ The exact column definitions are in the source constant `SCHEMA` in `Code DIP St
 - Organization plan at creation: Free
 - Initial database state: healthy, empty public schema
 - No schema, secrets, user credentials, or application data have been deployed yet.
+
+
+## Cross-chat handoff — checkpoint 2026-12-15
+
+### Confirmed user decisions
+- Migrate the entire DIP Stock application off GAS.
+- Remove GAS, Google Sheets, and google.script.run completely from the final production system.
+- Use free plans only. Stop before any action that can incur charges and ask the user first.
+- User is experienced with GAS but is a beginner with Supabase, Cloudflare, and GitHub. Give detailed, sequential, beginner-friendly instructions for every step the user must perform.
+- Use connected tools/plugins to perform work directly wherever supported. Clearly distinguish completed tool actions from actions that require the user.
+- Do not claim migration is complete until the application is implemented, deployed, and tested.
+- Preserve the existing DIP Stock UI and all business features; do not redesign or remove features without explicit approval.
+
+### Actual actions completed
+1. Supabase organization inspected. Organization ID: hstwhmmclwlawhbjwktk; Free plan.
+2. Created Supabase project dip-stock, ref eqavgpzncnfdqvkgwywc, region Singapore ap-southeast-1.
+3. Confirmed project status ACTIVE_HEALTHY, PostgreSQL 17.12, and empty public schema (no application tables yet).
+4. Ran Supabase health/security/performance issue checks; no issues were returned.
+5. Inspected GitHub repository aofpatt/DIP; it is public and default branch is main.
+6. Created branch dip-stock-supabase-migration from main.
+7. Created this migration README on that branch.
+8. No Cloudflare Pages/Workers project has been created or deployed.
+9. No database schema, Edge Functions, secrets, or production data have been deployed/imported.
+10. Existing GAS source and live data have not been modified or deleted.
+
+### Next actions — resume here
+1. Reopen the two exact source files attached in the original conversation: Code DIP Stock(1).txt and index DIP Stock.txt. If the new chat cannot access those attachments, ask the user to attach them again; do not infer unseen source.
+2. Perform a full function/API inventory of all 190 backend functions and map every frontend call to its backend endpoint. Inspect the exact SCHEMA constant and all business logic before designing SQL.
+3. Create a migration matrix: legacy function → new Edge Function/RPC/service → authorization → inputs/outputs → tests.
+4. Design and review SQL schema/RLS policies before applying them. Do not create guessed columns based only on table names.
+5. Implement a testable vertical slice (auth + organizations + medicine read) first, then stock receive/issue/adjust with atomic transactions and idempotency.
+6. Convert frontend to a typed API client while preserving UI. Add parity tests for reports, print/PDF, Excel, LINE, Gemini, registration, procurement, hospital requests, and notifications.
+7. Configure Cloudflare deployment only after the frontend build and API contract are validated. Use free-tier options and verify current quotas before provisioning.
+8. Build data migration tooling and reconcile counts, organization IDs (including leading zeros), medicine/barcode keys, lot balances, transactions, and document references.
+9. Complete cross-organization/RLS, role, session, concurrency, retry/idempotency, report, webhook signature, backup/restore, and browser security tests.
+10. Only then request user approval for cutover. Never delete GAS assets until explicit acceptance and verified recovery.
+
+### How to continue in a new ChatGPT chat
+Paste this instruction:
+"Continue DIP Stock full migration from GAS to Supabase + Cloudflare. Read the latest DIP Stock Supabase Migration/README.md on GitHub repository aofpatt/DIP, branch dip-stock-supabase-migration, before doing anything. Treat it as the handoff source of truth. Inspect the exact source files before making schema/code decisions. Continue from Next actions — resume here. Use connected tools where possible, free plans only, preserve all features/UI, and explain every user action step-by-step. Do not claim work is complete unless verified."
+
+Repository file:
+https://github.com/aofpatt/DIP/blob/dip-stock-supabase-migration/DIP%20Stock%20Supabase%20Migration/README.md
