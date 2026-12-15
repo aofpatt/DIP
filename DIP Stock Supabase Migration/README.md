@@ -578,3 +578,33 @@ It includes conceptual ERD, movement taxonomy, core stock invariants, RLS bounda
 4. Build auth + tenant onboarding + medicine catalogue as the first tested vertical slice.
 5. Continue to use free-tier services only; ask before any action that may incur charges.
 6. Keep legacy GAS live and untouched until new-system acceptance and explicit owner authorization.
+
+
+## Product decision register checkpoint — 2026-12-15
+
+Added `docs/product/04-decision-register.md` (commit: `106e938432d9ecbeb6d70bde589867a401259350`).
+
+The register proposes safe defaults for login identity, credential strength, catalogue governance, locations, quantity precision, stock valuation, FEFO handling for unknown expiry, central-admin scope, staff receive/issue permissions, opening stock, requisitions, procurement, count snapshots, offline behavior, approvals, and feature phasing. These are explicitly recommendations, not approved product decisions.
+
+The five foundational owner choices before SQL v1 are:
+1. Unit code + username + strong password login.
+2. Hybrid catalogue (central reference + tenant-specific settings).
+3. Staff may receive/issue; admins approve adjustments/expiry write-offs.
+4. Moving weighted-average valuation, with lot costs retained.
+5. Online-only core v1; LINE, DIP Buddy, full offline mutations, and source-side fulfillment phased later.
+
+### Current status
+- Product/UX specification: **drafted**.
+- Domain model/ERD: **drafted**.
+- Decision register: **drafted; awaiting owner decisions**.
+- SQL/RLS/API: **not implemented or deployed**.
+- Supabase remains Free and empty; Cloudflare not provisioned.
+- No paid resources created; legacy GAS remains untouched.
+
+### Next actions — resume here
+1. Obtain/record the five foundational decisions above (the owner may accept all recommended defaults in one reply or change individual items).
+2. Update product specification/domain model based on confirmed choices.
+3. Prepare SQL v1, RLS policies and narrowly scoped transactional RPC contracts for review.
+4. Only after review, apply the first schema migration to the existing Free Supabase project and verify it.
+5. Build and test auth + tenant onboarding + medicine catalogue before stock transactions.
+6. Preserve the legacy GAS system unchanged until new-system acceptance and explicit authorization.
