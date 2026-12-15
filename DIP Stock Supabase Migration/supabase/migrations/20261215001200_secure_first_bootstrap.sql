@@ -9,7 +9,7 @@ create or replace function public.verify_initial_bootstrap_secret(p_secret text)
 returns boolean language sql stable security definer set search_path=public,pg_temp
 as $fn$
  select exists(select 1 from public.bootstrap_credentials c
-  where c.id=1 and c.secret_hash=encode(digest(coalesce(p_secret,''),'sha256'),'hex'))
+  where c.id=1 and c.secret_hash=encode(extensions.digest(convert_to(coalesce(p_secret,''),'UTF8'),'sha256'),'hex'))
  and not exists(select 1 from public.bootstrap_state where id=1)
 $fn$;
 revoke all on function public.verify_initial_bootstrap_secret(text) from public,anon,authenticated;
