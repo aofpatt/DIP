@@ -307,3 +307,10 @@ Important source findings:
 - Hospital request received quantities and statuses are updated inside the receive workflow and must be atomic with inventory/ledger writes.
 
 No SQL schema or data has been deployed. Supabase currently reports ACTIVE_HEALTHY with no public tables, no Edge Functions, and no migrations. Cloudflare remains unprovisioned. GAS remains untouched.
+
+
+## Data-access trace checkpoint — 2026-12-15
+
+Added `docs/source-audit/12-data-access-mutation-matrix.md`, a static trace of authentication markers, explicit role gates, literal collection references, and write primitives across backend functions. This is a discovery aid, not a final authorization proof; indirect helper access and dynamic table references still require manual review.
+
+Current verified infrastructure remains unchanged: Supabase ACTIVE_HEALTHY, public schema empty, no Edge Functions, no migrations; Cloudflare not provisioned; no paid resources created; GAS remains untouched.
