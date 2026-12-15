@@ -83,16 +83,24 @@ async function loadWorkspace() {
   $("userRole").textContent = membership.role === "UNIT_ADMIN" ? "ผู้ดูแลหน่วยบริการ" : "เจ้าหน้าที่";
   $("rolePill").textContent = membership.role.replace("_"," ");
   $("todayLabel").textContent = todayThai();
-  await loadMedicines();
+  await renderOverview();
 }
 
-async function loadMedicines() {
+async function fetchMedicines() {
   const {data,error} = await supabase.from("tenant_medicines")
     .select("id,local_code,local_name,enabled,min_stock,current_average_cost,medicine_references(display_name,generic_name,base_unit_code)")
     .eq("tenant_id",currentTenant.id).order("local_name");
-  if (error) { console.error(error); return; }
-  $("medicineCount").textContent = data.filter(x=>x.enabled).length.toLocaleString("th-TH");
-  document.querySelectorAll('[data-page="medicines"]').forEach(btn=>btn.addEventListener("click",()=>renderMedicinePage(data)));
+  if (error) throw error;
+  return data || [];
+}
+
+async function renderOverview() {
+  const rows = await fetchMedicines();
+  $("medicineCount").textContent = rows.filter(x=>x.enabled).length.toLocaleString("th-TH");
+  $("pageTitle").textContent = "ภาพรวม";
+  $("content").innerHTML = `<div class="welcome-row"><div><h2>ยินดีต้อนรับ</h2><p class="muted">ระบบคลังยาและเวชภัณฑ์ของหน่วยบริการ</p></div><div class="role-pill" id="rolePill">${$("userRole").textContent==="ผู้ดูแลหน่วยบริการ"?"UNIT ADMIN":"STAFF"}</div></div>
+  <div class="metric-grid"><article class="metric-card"><span>รายการยาในทะเบียน</span><strong>${rows.filter(x=>x.enabled).length.toLocaleString("th-TH")}</strong><small>รายการที่เปิดใช้งาน</small></article><article class="metric-card"><span>รายการใกล้หมด</span><strong>—</strong><small>รอเปิดใช้ระบบคลัง</small></article><article class="metric-card"><span>มูลค่าคงคลัง</span><strong>—</strong><small>คำนวณจากรายการรับ-จ่าย</small></article></div>
+  <article class="panel-card"><div class="panel-heading"><h3>เริ่มต้นใช้งาน DIP Stock</h3><p class="muted">ฐานข้อมูลหน่วยบริการพร้อมแล้ว ขั้นต่อไปคือกำหนดทะเบียนยาและยอดตั้งต้น</p></div><div class="setup-steps"><div><b>01</b><span>ตรวจสอบบัญชีและสิทธิ์ผู้ใช้งาน</span><em>พร้อม</em></div><div><b>02</b><span>ตั้งค่าทะเบียนยาและบาร์โค้ด</span><em>กำลังพัฒนา</em></div><div><b>03</b><span>บันทึกยอดยกมาตั้งต้น</span><em>ลำดับถัดไป</em></div></div></article>`;
 }
 
 function renderMedicinePage(rows) {
@@ -106,8 +114,8 @@ function renderMedicinePage(rows) {
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 document.querySelectorAll(".nav-item").forEach(btn=>btn.addEventListener("click",()=>{
   document.querySelectorAll(".nav-item").forEach(x=>x.classList.remove("active"));btn.classList.add("active");
-  if(btn.dataset.page==="overview"){ $("pageTitle").textContent="ภาพรวม"; loadWorkspace(); }
-  else loadMedicines().then(()=>supabase.from("tenant_medicines").select("id,local_code,local_name,enabled,min_stock,medicine_references(display_name,generic_name,base_unit_code)").eq("tenant_id",currentTenant.id).then(({data})=>renderMedicinePage(data||[])));
+  if(btn.dataset.page==="overview"){ renderOverview().catch(error=>console.error(error)); }
+  else fetchMedicines().then(renderMedicinePage).catch(error=>console.error(error));
 }));
 $("logoutButton").addEventListener("click",async()=>{await supabase.auth.signOut({scope:"local"});currentTenant=null;showAuth();});
 supabase.auth.onAuthStateChange((_event,session)=>{if(!session){showAuth();}});
