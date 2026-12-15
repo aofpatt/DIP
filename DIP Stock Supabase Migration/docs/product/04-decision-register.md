@@ -1,8 +1,20 @@
 # DIP Stock — Product Decision Register
 
-**Status:** Recommended defaults for owner review; none of the decisions below is treated as approved until the product owner confirms it.  
+**Status:** Foundational decisions D-01, D-03, D-06, D-10, and D-15 confirmed by the product owner on 2026-12-15. Other recommendations remain proposals.  
 **Date:** 2026-12-15  
 **Related:** `docs/product/02-greenfield-product-spec-ux.md`, `docs/architecture/03-greenfield-domain-model.md`
+
+## 1. Confirmed foundational decisions (owner approval — 2026-12-15)
+
+| ID | Confirmed decision | Implementation consequence |
+|---|---|---|
+| D-01 | Login uses service-unit code + username + password | Login identity is unique within a tenant; server resolves tenant code + normalized username and issues a verified Supabase Auth session. |
+| D-03 | Hybrid medicine catalogue: central reference + tenant-specific settings | Separate central medicine reference records from tenant medicine configuration; tenant controls local availability, thresholds, local code, price and notes. |
+| D-06 | Moving Weighted Average valuation, while retaining cost per lot | Each receipt/lot preserves actual acquisition unit cost; tenant-medicine current average cost is recalculated transactionally on receipt and used for inventory valuation. Issue valuation follows the approved moving-average policy; lot cost remains available for traceability. |
+| D-10 | Staff may receive and issue; stock adjustments require Admin approval | Staff can post receive/issue within own tenant; adjustments and expiry write-offs require authorized admin approval and immutable audit evidence. |
+| D-15 | V1 is online-only core stock; LINE, DIP Buddy and offline are later phases | No offline mutation queue in V1. Build safe online retries/idempotency. Defer LINE, AI assistant, and offline mutation infrastructure. |
+
+## 2. Remaining recommendations (not yet approved)
 
 ## 1. Decisions that affect the database/security foundation
 
@@ -19,7 +31,7 @@
 | D-09 | Central admin | Cross-tenant overview/read-only by default; tenant stock mutation requires explicit delegated support mode and is audited | Reduces blast radius of central credentials | RLS/permissions |
 | D-10 | Staff receiving/issuing | Staff may receive and issue within own tenant; adjustment/expiry write-off/FEFO override require admin approval | Preserves operational usability while reserving higher-risk actions | RLS/UI |
 
-## 2. Workflow decisions
+## 3. Workflow decisions
 
 | ID | Topic | Recommended default | Why | Needed before |
 |---|---|---|---|---|
@@ -32,7 +44,7 @@
 | D-17 | Approval | Separate creator and approver for high-risk adjustments/expiry write-off; prevent self-approval | Basic separation of duties | Permissions |
 | D-18 | Documents | Generate PDF/print from server-validated document snapshots; XLSX/CSV from the same report dataset | Prevents UI/export totals drifting apart | Reporting |
 
-## 3. Feature phasing
+## 4. Feature phasing
 
 | Feature | Recommended release | Reason |
 |---|---|---|
@@ -49,7 +61,7 @@
 | Full offline stock mutation | Later, only with explicit requirement | High complexity and replay safety risk |
 | Read-only auditor role | Defer; implement if requested | Can be covered initially by tightly scoped report/audit permissions |
 
-## 4. Free-tier and operating assumptions
+## 5. Free-tier and operating assumptions
 
 - Supabase Free remains the target. Keep database, storage, Edge Function, and egress usage within current free quotas.
 - Cloudflare static hosting should serve built assets directly; avoid an always-on Worker proxy unless a specific requirement demands it.
@@ -58,14 +70,6 @@
 - External providers (LINE, Gemini) may have their own quotas or fees. Keep them disabled until the owner approves provider setup and cost/usage limits.
 - No secret values belong in the public GitHub repository.
 
-## 5. Smallest owner decision set before SQL v1
+## 6. Deferred product decisions
 
-The following five choices are the minimum needed to avoid locking the wrong security and stock model:
-
-1. **Login:** accept unit code + username + strong password as the default?
-2. **Catalogue:** accept a centrally curated reference catalogue with tenant-specific settings?
-3. **Stock roles:** allow staff to receive and issue, while admins approve adjustments/expiry write-offs?
-4. **Valuation:** accept moving weighted-average valuation while preserving lot costs?
-5. **V1 scope:** online-only core stock + reports, with LINE, DIP Buddy, full offline mode, and source-side requisition fulfillment phased later?
-
-Other choices can be safely deferred or represented flexibly in the model. No database migration should be applied until the five foundational decisions and the resulting RLS design are reviewed.
+The five foundational choices listed above have been confirmed. Remaining decisions (multiple locations, fractional units, unknown-expiry FEFO behavior, opening-stock approval, requisition fulfillment scope, procurement approval lifecycle, count snapshot details, auditor role, and central-admin mutation scope) remain open. They should be resolved before the affected feature is implemented, but do not block the first auth + tenant + catalogue vertical slice. Do not apply database migrations until the schema and RLS review is complete.
