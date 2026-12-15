@@ -62,7 +62,10 @@ Deno.serve(async (req) => {
     if (!url || !secretKey) return Response.json({ error: "SERVICE_NOT_CONFIGURED" }, { status: 503, headers: cors });
 
     admin = createClient(url, secretKey, { auth: { autoRefreshToken: false, persistSession: false } });
-    const { data: secretValid, error: secretError } = await admin.rpc("verify_initial_bootstrap_secret", { p_secret: suppliedSecret });\n    if (secretError || secretValid !== true) return Response.json({ error: "NOT_AUTHORIZED" }, { status: 401, headers: cors });\n\n    const { data: claimedData, error: claimError } = await admin.rpc("claim_initial_bootstrap");
+    const { data: secretValid, error: secretError } = await admin.rpc("verify_initial_bootstrap_secret", { p_secret: suppliedSecret });
+    if (secretError || secretValid !== true) return Response.json({ error: "NOT_AUTHORIZED" }, { status: 401, headers: cors });
+
+    const { data: claimedData, error: claimError } = await admin.rpc("claim_initial_bootstrap");
     if (claimError || claimedData !== true) {
       return Response.json({ error: "BOOTSTRAP_ALREADY_USED_OR_LOCKED" }, { status: 409, headers: cors });
     }
