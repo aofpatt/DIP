@@ -71,6 +71,14 @@ Deno.serve(async req=>{
     const {data:target}=await admin.from("tenant_memberships").select("id,role,status,user_id")
       .eq("tenant_id",tenantId).eq("user_id",userId).maybeSingle();
     if(!target)return response({error:"USER_NOT_FOUND"},404,origin);
+    if((action==="deactivate" || action==="update_role") && target.role==="UNIT_ADMIN"){
+      const wouldRemoveAdmin = action==="deactivate" || body?.role!=="UNIT_ADMIN";
+      if(wouldRemoveAdmin){
+        const {count}=await admin.from("tenant_memberships").select("id",{count:"exact",head:true})
+          .eq("tenant_id",tenantId).eq("role","UNIT_ADMIN").eq("status","ACTIVE");
+        if((count??0)<=1)return response({error:"LAST_UNIT_ADMIN"},409,origin);
+      }
+    }
     if(action==="reset_password"){
       const password=String(body?.password??"");
       if(password.length<12||password.length>128)return response({error:"INVALID_PASSWORD"},400,origin);
