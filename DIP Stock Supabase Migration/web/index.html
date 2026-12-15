@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#123b32">
+  <meta name="description" content="DIP Stock — ระบบบริหารคลังยาและเวชภัณฑ์">
+  <title>DIP Stock | AofByte</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main id="authView" class="auth-shell">
+    <section class="brand-panel">
+      <div class="brand-mark">D</div>
+      <div class="brand-name">DIP <strong>Stock</strong></div>
+      <p>ระบบบริหารคลังยาและเวชภัณฑ์</p>
+      <span class="brand-foot">AofByte · DIGITAL INFORMATION PLATFORM</span>
+    </section>
+    <section class="auth-panel">
+      <div class="auth-card">
+        <div class="eyebrow">AofByte DIP FAMILY</div>
+        <h1 id="authTitle">เข้าสู่ระบบ</h1>
+        <p id="authSubtitle" class="muted">กรอกรหัสหน่วยบริการ ชื่อผู้ใช้ และรหัสผ่าน</p>
+
+        <form id="loginForm" class="form-stack">
+          <label>รหัสหน่วยบริการ<input name="unitCode" required maxlength="20" autocomplete="organization" placeholder="เช่น 12345"></label>
+          <label>ชื่อผู้ใช้<input name="username" required maxlength="64" autocomplete="username" placeholder="ชื่อผู้ใช้"></label>
+          <label>รหัสผ่าน<input name="password" type="password" required autocomplete="current-password" placeholder="รหัสผ่าน"></label>
+          <button class="primary-button" type="submit">เข้าสู่ระบบ <span>→</span></button>
+          <div id="loginMessage" class="message" role="status"></div>
+        </form>
+
+        <div id="bootstrapArea" class="setup-area">
+          <button id="showBootstrap" class="text-button" type="button">ตั้งค่าระบบครั้งแรก</button>
+          <form id="bootstrapForm" class="form-stack hidden">
+            <div class="setup-note">ใช้ครั้งเดียวเพื่อสร้างหน่วยบริการและบัญชีผู้ดูแลระบบหลัก รหัสตั้งค่าจะไม่ถูกบันทึกในหน้าเว็บ</div>
+            <label>รหัสตั้งค่าครั้งแรก<input name="bootstrapSecret" type="password" required autocomplete="off"></label>
+            <label>รหัสหน่วยบริการ<input name="unitCode" required maxlength="20"></label>
+            <label>ชื่อหน่วยบริการ<input name="tenantName" required maxlength="160"></label>
+            <label>ชื่อผู้ใช้ผู้ดูแล<input name="username" required maxlength="64" autocomplete="off"></label>
+            <label>ชื่อ-นามสกุล<input name="fullName" required maxlength="160"></label>
+            <label>รหัสผ่านใหม่ (อย่างน้อย 12 ตัว)<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
+            <button class="primary-button" type="submit">สร้างบัญชีผู้ดูแล</button>
+            <button id="cancelBootstrap" class="text-button" type="button">กลับไปหน้าเข้าสู่ระบบ</button>
+            <div id="bootstrapMessage" class="message" role="status"></div>
+          </form>
+        </div>
+      </div>
+      <footer>Developed by <strong>AofByte</strong></footer>
+    </section>
+  </main>
+
+  <main id="appView" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="side-brand"><span class="small-mark">D</span><span>DIP <b>Stock</b></span></div>
+      <div class="tenant-chip"><span class="status-dot"></span><div><small>หน่วยบริการ</small><strong id="tenantName">-</strong><small id="tenantCode">-</small></div></div>
+      <nav>
+        <button class="nav-item active" data-page="overview"><span>◫</span> ภาพรวม</button>
+        <button class="nav-item" data-page="medicines"><span>▤</span> ทะเบียนยา</button>
+      </nav>
+      <div class="sidebar-bottom"><div class="user-mini"><div class="avatar" id="userInitial">U</div><div><strong id="userFullName">ผู้ใช้งาน</strong><small id="userRole">-</small></div></div><button id="logoutButton" class="logout-button">ออกจากระบบ</button></div>
+    </aside>
+    <section class="main-panel">
+      <header class="topbar"><div><div class="eyebrow">DIP STOCK / WORKSPACE</div><h1 id="pageTitle">ภาพรวม</h1></div><div class="top-meta"><span class="online-pill"><i></i> ONLINE</span><span id="todayLabel"></span></div></header>
+      <div id="content" class="content-area">
+        <div class="welcome-row"><div><h2>ยินดีต้อนรับ</h2><p class="muted">ระบบคลังยาและเวชภัณฑ์ของหน่วยบริการ</p></div><div class="role-pill" id="rolePill">UNIT ADMIN</div></div>
+        <div class="metric-grid">
+          <article class="metric-card"><span>รายการยาในทะเบียน</span><strong id="medicineCount">0</strong><small>รายการที่เปิดใช้งาน</small></article>
+          <article class="metric-card"><span>รายการใกล้หมด</span><strong>—</strong><small>รอเปิดใช้ระบบคลัง</small></article>
+          <article class="metric-card"><span>มูลค่าคงคลัง</span><strong>—</strong><small>คำนวณจากรายการรับ-จ่าย</small></article>
+        </div>
+        <article class="panel-card"><div class="panel-heading"><div><h3>เริ่มต้นใช้งาน DIP Stock</h3><p class="muted">ฐานข้อมูลหน่วยบริการพร้อมแล้ว ขั้นต่อไปคือกำหนดทะเบียนยาและยอดตั้งต้น</p></div></div><div class="setup-steps"><div><b>01</b><span>ตรวจสอบบัญชีและสิทธิ์ผู้ใช้งาน</span><em>พร้อม</em></div><div><b>02</b><span>ตั้งค่าทะเบียนยาและบาร์โค้ด</span><em>กำลังพัฒนา</em></div><div><b>03</b><span>บันทึกยอดยกมาตั้งต้น</span><em>ลำดับถัดไป</em></div></div></article>
+      </div>
+      <footer class="app-footer">Developed by <strong>AofByte</strong></footer>
+    </section>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
