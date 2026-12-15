@@ -89,6 +89,14 @@ The workbook contains 18 visible sheets. Fifteen correspond to the legacy SCHEMA
 - The existing GAS deployment and Google Sheets were not modified.
 - The Supabase project remains the previously provisioned Free project; schema design remains draft-only.
 
-## Next required confirmation
+## User confirmation — 2026-12-15
 
-Confirm whether the empty `Inventory` and `Transactions` sheets reflect the actual live system at export time. If they should contain data, provide a corrected, minimized export with those tabs populated and with credentials, PIN hashes, personal contact details, and LINE identifiers removed. Preserve IDs and relationship fields needed for referential checks.
+The user confirmed that `Inventory` and `Transactions` are genuinely empty in the live system. DIP Stock has only recently been completed, has not entered real operational use, and has only undergone limited exploratory testing. The empty sheets are expected and are not an export omission.
+
+Consequences:
+- No inventory lots, on-hand quantities, or transaction ledger rows need to be migrated from this workbook.
+- Do not create synthetic stock or transaction rows.
+- Plan a clean operational start: migrate validated master/configuration data, then establish opening stock through an approved opening-balance workflow when the unit is ready to use the new system.
+- Preserve test data separately for review; do not import orphan/test records as production data by default.
+
+The remaining schema/data blockers are the username identity conflict, duplicate Settings keys, orphan references/test scopes, and the additional sheets/columns that need source-code tracing.
