@@ -518,8 +518,6 @@ create policy stock_approval_requests_staff_submit_read on public.stock_approval
 with check(private.has_tenant_role(tenant_id,array['UNIT_ADMIN','STAFF']));
 create policy stock_approval_requests_admin_update on public.stock_approval_requests for update to authenticated
 using(private.has_tenant_role(tenant_id,array['UNIT_ADMIN'])) with check(private.has_tenant_role(tenant_id,array['UNIT_ADMIN']));
-create policy stock_approval_lines_read_member on public.stock_approval_lines for select to authenticated
-using(private.is_tenant_member(tenant_id));
 create policy stock_count_sessions_admin_write on public.stock_count_sessions for all to authenticated
 using(private.has_tenant_role(tenant_id,array['UNIT_ADMIN'])) with check(private.has_tenant_role(tenant_id,array['UNIT_ADMIN']));
 create policy stock_count_lines_admin_write on public.stock_count_lines for all to authenticated
