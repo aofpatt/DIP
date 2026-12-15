@@ -160,8 +160,8 @@ async function openReport(key){
 async function runReport(){
  const from=$("reportFrom")?.value||"",to=$("reportTo")?.value||"",key=state.report;let rows=[];
  if(["register","issueslip","recvslip","stockcard","fiscal","fycmp","consume","ratio","safety"].includes(key)){
-  let q=tenantQuery("stock_movements","id,tenant_medicine_id,lot_id,document_id,movement_type,quantity_in,quantity_out,unit_cost,movement_value,balance_after,created_at,stock_documents(document_no,document_type,document_date,source_name,destination_name,requester_name,department,purpose),stock_lots(lot_number,expiry_date)");
-  if(!["stockcard","fiscal","fycmp"].includes(key)){if(from)q=q.gte("created_at",from+"T00:00:00");if(to)q=q.lte("created_at",to+"T23:59:59");}
+  let q=tenantQuery("stock_movements","id,tenant_medicine_id,lot_id,document_id,movement_type,quantity_in,quantity_out,unit_cost,movement_value,balance_after,created_at,stock_documents!inner(document_no,document_type,document_date,source_name,destination_name,requester_name,receiver_name,department,purpose),stock_lots(lot_number,expiry_date)");
+  if(!["stockcard","fiscal","fycmp"].includes(key)){if(from)q=q.gte("stock_documents.document_date",from);if(to)q=q.lte("stock_documents.document_date",to);}
   const {data,error}=await q.order("created_at");if(error)throw error;rows=data||[];
  }
  if(key==="expiry")return await renderExpiryReport();
