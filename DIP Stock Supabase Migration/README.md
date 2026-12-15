@@ -471,3 +471,19 @@ This section supersedes earlier migration wording wherever it conflicts.
 
 ### Current exact next action
 Complete a structured requirements extraction from the supplied backend/frontend sources: feature catalogue, user journeys, business rules, roles/permissions, entities/relationships, integrations, reports, and operational requirements. Then produce a new-system product specification and domain model for review before writing production schema or application code.
+
+
+## Initial requirements discovery checkpoint — 2026-12-15
+
+Added `docs/product/01-legacy-reference-requirements.md` (commit: e18309e858d59313f22a441d663f98ed3cda6154). This is an initial source-derived feature/domain catalogue for the greenfield build, not a decision to port every legacy feature unchanged. It covers organizations/identity, medicine catalogue, lot inventory/ledger, procurement, hospital requests, LINE registration, notifications/scheduled alerts, DIP Buddy, reports, administration, documents/exports, authorization observations, known weaknesses, and remaining discovery work.
+
+### Source/runtime check
+The exact source attachments are present in the current runtime:
+- `/mnt/data/Code DIP Stock(1).txt` — 3,606 lines, 265,225 bytes.
+- `/mnt/data/index DIP Stock.txt` — 5,372 lines, 527,002 bytes.
+- `/mnt/data/ระบบ DIP Stock.xlsx` — available for reference only.
+
+No re-upload is needed in this session. The user explicitly confirmed these source files are the latest version. No GAS code, spreadsheet, Supabase schema/data, or Cloudflare deployment was changed by this requirements checkpoint.
+
+### Next exact action
+Complete screen-by-screen frontend discovery and detailed permission/workflow extraction. Then prepare the new product specification, target sitemap and UX, and domain model for approval before implementation.
