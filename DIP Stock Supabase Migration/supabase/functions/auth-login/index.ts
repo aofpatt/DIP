@@ -91,7 +91,7 @@ Deno.serve(async (req) => {
     }
 
     const { data: profile, error: profileError } = await admin
-      .from("user_profiles").select("status").eq("id", membership.user_id).maybeSingle();
+      .from("user_profiles").select("status,auth_email").eq("id", membership.user_id).maybeSingle();
     if (profileError || !profile || profile.status !== "ACTIVE") {
       await admin.rpc("record_login_failure", {
         p_tenant_id: tenant.id, p_normalized_username: username, p_source_fingerprint: sourceFingerprint,
@@ -101,7 +101,7 @@ Deno.serve(async (req) => {
 
     // Internal Auth email is deterministic and never shown to users.
     // The password is stored and verified only by Supabase Auth.
-    const internalEmail = `u_${membership.user_id.replaceAll("-", "")}@login.dipstock.invalid`;
+    const internalEmail = profile.auth_email;
     const publicAuth = createClient(url, publishableKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
