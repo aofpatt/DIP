@@ -1,5 +1,5 @@
 /**************************************************************
- * DIP Stock (Drug Inventory Platform) — ระบบบริหารจัดการคลังยาและเวชภัณฑ์ v7 (Multi-Organization)
+ * DIP Stock (Digital Inventory & Pharmaceutical Stock Management) v7 (Multi-Organization)
  * BACKEND — Code.gs
  * ⭐ วิธีติดตั้ง: วางไฟล์นี้ทั้งหมดเป็น Code.gs แล้วรัน setupOnce() 1 ครั้ง
  **************************************************************/
@@ -8,7 +8,7 @@
 const PROP      = PropertiesService.getScriptProperties();
 const CACHE     = CacheService.getScriptCache();
 const DB_KEY    = 'DATABASE_ID';
-const APP_NAME  = 'DIP Stock — ระบบบริหารจัดการคลังยาและเวชภัณฑ์';
+const APP_NAME  = 'DIP Stock — Digital Inventory & Pharmaceutical Stock Management';
 const TZ        = 'Asia/Bangkok';
 const SESSION_TTL_SEC = 8 * 60 * 60;     // 8 ชั่วโมง
 const CACHE_TTL_SEC   = 90;              // cache ข้อมูลอ่านสั้นๆ ลดการอ่านชีตซ้ำ
@@ -1473,6 +1473,27 @@ function normBarcodeList_(s) {
   splitBarcodes_(s).forEach(function (t) { const n = gs1Norm_(t); if (n && !seen[n]) { seen[n] = 1; out.push(n); } });
   return out.join(', ');
 }
+/* ประเภทเวชภัณฑ์มาตรฐาน: ยา • วัสดุเภสัชกรรม • วัสดุการแพทย์ • วัสดุทันตกรรม • อื่นๆ (ค่าเก่าถูกแปลงให้ตรงกัน) */
+const MED_TYPES_ = ['ยา', 'วัสดุเภสัชกรรม', 'วัสดุการแพทย์', 'วัสดุทันตกรรม', 'อื่นๆ'];
+const MED_TYPE_ALIAS_ = { 'เวชภัณฑ์มิใช่ยา':'วัสดุเภสัชกรรม', 'เวชภัณฑ์ที่มิใช่ยา':'วัสดุเภสัชกรรม', 'วัสดุเภสัช':'วัสดุเภสัชกรรม', 'วัคซีน':'ยา', 'วัสดุวิทยาศาสตร์':'อื่นๆ', 'วัสดุวิทยาศาสตร์การแพทย์':'อื่นๆ', 'อื่น ๆ':'อื่นๆ', 'อื่น':'อื่นๆ', 'ทันตกรรม':'วัสดุทันตกรรม', 'วัสดุ ทันตกรรม':'วัสดุทันตกรรม', 'วัสดุทางการแพทย์':'วัสดุการแพทย์' };
+function normText_(v) { return String(v == null ? '' : v).normalize('NFC').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/[\u00A0\u2000-\u200A\u202F\u3000]/g, ' ').replace(/\s+/g, ' ').trim(); }
+function canonMedType_(v) {
+  const t = normText_(v); if (!t) return '';
+  const lc = t.toLowerCase();
+  for (let i = 0; i < MED_TYPES_.length; i++) if (MED_TYPES_[i].toLowerCase() === lc) return MED_TYPES_[i];
+  return MED_TYPE_ALIAS_[t] || MED_TYPE_ALIAS_[lc] || t;
+}
+/* รหัสยา 24 หลัก: ตัวเลข 24 หลักเท่านั้น (รหัสเดิมแบบสั้นที่เก็บไว้แล้วยอมให้คงเดิม จนกว่าจะถูกแก้) */
+function drugCodeNorm_(v) { return String(v == null ? '' : v).replace(/[\s.\-]/g, ''); }
+function checkMedCode_(orgId, rec) {
+  if (rec.medicine_code === undefined) return;
+  const cn = drugCodeNorm_(rec.medicine_code);
+  if (cn && !/^\d{24}$/.test(cn)) {
+    const cur = readActive_('Medicines', orgId).filter(function (m) { return String(m.id) === String(rec.id || ''); })[0];
+    if (!cur || drugCodeNorm_(cur.medicine_code) !== cn) throw new Error('รหัสยาไม่ถูกต้อง: ต้องเป็นตัวเลข 24 หลัก (ได้รับ ' + cn.length + ' หลัก)');
+  }
+  rec.medicine_code = cn;
+}
 function checkMedBarcodes_(orgId, rec) {
   if (rec.barcode === undefined) return;
   const mine = splitBarcodes_(rec.barcode), set = {};
@@ -1512,6 +1533,9 @@ function writeRecord(token, payload) {
 
     const medNameCheck_ = function (orgForCheck) {
       if (name !== 'Medicines' || mode === 'delete') return;
+      if (rec.medicine_type !== undefined) rec.medicine_type = canonMedType_(rec.medicine_type);
+      if (rec.category !== undefined) rec.category = normText_(rec.category);
+      checkMedCode_(orgForCheck, rec);
       checkMedBarcodes_(orgForCheck, rec);
       const nm = String(rec.medicine_name === undefined ? '' : rec.medicine_name).trim();
       if (mode === 'create' && !nm) throw new Error('กรุณาระบุชื่อเวชภัณฑ์');
@@ -1617,10 +1641,10 @@ function importMedicines(token, payload) {
       if (seen[k]) { skipped.push(nm); return; }
       seen[k] = 1;
       const rec = { id: 'MED-' + stamp + '-' + (100000 + idx), org_id: orgId, type: 'Medicines', medicine_name: nm,
-        category: String(r.category || '').trim(), medicine_type: String(r.medicine_type || '').trim(),
+        category: normText_(r.category), medicine_type: canonMedType_(r.medicine_type),
         package_size: String(r.package_size || '').trim(), unit: String(r.unit || '').trim(),
         min_stock: num(r.min_stock), max_stock: num(r.max_stock), price_per_unit: num(r.price_per_unit),
-        barcode: normBarcodeList_(r.barcode), medicine_code: String(r.medicine_code || '').trim(),
+        barcode: normBarcodeList_(r.barcode), medicine_code: drugCodeNorm_(r.medicine_code),
         note: '', transaction_date: now, status: 'ACTIVE', deleted_at: '' };
       out.push(head.map(function (h) { return rec[h] !== undefined ? rec[h] : ''; }));
     });
@@ -2443,7 +2467,8 @@ function dailyCheckOrg_(org) {
     const name = String(r.medicine_name || '');
     stock[name] = (stock[name] || 0) + (Number(r.quantity) || 0);
   });
-  const outOfStock = med.filter(function (m) { return (stock[String(m.medicine_name || '')] || 0) <= 0; });
+  // ยาหมดสต๊อกนับเฉพาะรายการที่ตั้ง 'สต๊อกขั้นต่ำ' > 0 (รพ.สต. ไม่ได้มียาทุกตัวในทะเบียน)
+  const outOfStock = med.filter(function (m) { return (Number(m.min_stock) || 0) > 0 && (stock[String(m.medicine_name || '')] || 0) <= 0; });
   const low = med.filter(function (m) {
     const q = stock[String(m.medicine_name || '')] || 0;
     return q > 0 && q <= (Number(m.min_stock) || 0);
@@ -2567,16 +2592,67 @@ function testLineNow(token, explicitOrgId) {
     return ok_(dailyCheckOrg_(org));
   } catch (e) { return err_(e.message); }
 }
+/* ===== สรุปประจำสัปดาห์ส่ง LINE (ทุกวันจันทร์ 07:00) — ปิดได้ต่อหน่วยด้วยค่าตั้ง notify_weekly = FALSE ===== */
+function weeklyDigestOrg_(org) {
+  const orgId = String(org.org_id || '');
+  const set = readSettingsFor_(orgId);
+  if (String(set.notify_weekly || '').toUpperCase() === 'FALSE') return { skipped: true };
+  const nd = Math.max(7, parseInt(set.near_expiry_days || '180', 10) || 180);
+  const med = readActive_('Medicines', orgId), inv = readActive_('Inventory', orgId), tx = readActive_('Transactions', orgId);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const since = Utilities.formatDate(new Date(today.getTime() - 7 * 86400000), TZ, 'yyyy-MM-dd');
+  const stock = {};
+  inv.forEach(function (r) { const n = String(r.medicine_name || ''); stock[n] = (stock[n] || 0) + (Number(r.quantity) || 0); });
+  const recvDocs = {}, issDocs = {}, issQty = {};
+  tx.forEach(function (t) {
+    if (String(t.transaction_date || '').substr(0, 10) < since) return;
+    if (t.action === 'RECEIVE') recvDocs[t.doc_no || t.id] = 1;
+    else if (t.action === 'ISSUE') { issDocs[t.doc_no || t.id] = 1; const n = String(t.medicine_name || ''); issQty[n] = (issQty[n] || 0) + (Number(t.quantity) || 0); }
+  });
+  const low = med.filter(function (m) { const mn = Number(m.min_stock) || 0; return mn > 0 && (stock[String(m.medicine_name || '')] || 0) <= mn; });
+  let near = 0, expired = 0;
+  inv.forEach(function (r) {
+    if (!r.expiry_date || (Number(r.quantity) || 0) <= 0) return;
+    const d = new Date(String(r.expiry_date).substr(0, 10)); if (isNaN(d)) return; d.setHours(0, 0, 0, 0);
+    const diff = Math.floor((d.getTime() - today.getTime()) / 86400000);
+    if (diff < 0) expired++; else if (diff <= nd) near++;
+  });
+  const top = Object.keys(issQty).sort(function (a, b) { return issQty[b] - issQty[a]; }).slice(0, 5);
+  let msg = '📊 ' + (org.org_name || APP_NAME) + '\nสรุปคลังประจำสัปดาห์ (7 วันที่ผ่านมา)\n\n📥 รับเข้า ' + Object.keys(recvDocs).length + ' ใบ   📤 เบิกจ่าย ' + Object.keys(issDocs).length + ' ใบ\n';
+  if (top.length) { msg += '\n🔝 เบิกมากสุด\n'; top.forEach(function (n) { msg += ' • ' + n + ' ' + issQty[n] + '\n'; }); }
+  msg += '\n🟡 ต่ำกว่าขั้นต่ำ ' + low.length + ' รายการ\n⏳ ใกล้หมดอายุ (ภายใน ' + nd + ' วัน) ' + near + ' Lot\n⚫ หมดอายุแล้วยังมีของ ' + expired + ' Lot';
+  const sent = pushLine_(orgId, msg, { title: '📊 DIP Stock — สรุปประจำสัปดาห์', btn: 'เปิดระบบ', color: '#1685DC' });
+  return { sent: sent, lineError: sent ? '' : LAST_LINE_ERROR_ };
+}
+function weeklyDigest(e) {
+  if (!triggerOnly_(e)) return { error: 'forbidden' };
+  if (CACHE.get('digest_run')) return { skipped: true };
+  CACHE.put('digest_run', '1', 3600);
+  const results = {};
+  readActive_('Organizations').forEach(function (o) { try { results[o.org_id] = weeklyDigestOrg_(o); } catch (x) { results[o.org_id] = { error: x.message }; } });
+  return results;
+}
+function testWeeklyDigestNow(token, explicitOrgId) {
+  try {
+    const s = requireAuth_(token);
+    requireRole_(s, [ROLES.CENTRAL_ADMIN, ROLES.ORG_ADMIN]);
+    const orgId = resolveWriteOrg_(s, explicitOrgId);
+    const org = readActive_('Organizations').filter(function (o) { return String(o.org_id) === String(orgId); })[0];
+    if (!org) throw new Error('ไม่พบหน่วยบริการ');
+    return ok_(weeklyDigestOrg_(org));
+  } catch (e) { return err_(e.message); }
+}
 function installTrigger() { assertOwner_(); return installTrigger_(); }
 function installTrigger_() {
   try {
     ScriptApp.getProjectTriggers().forEach(function (t) {
       const h = t.getHandlerFunction();
-      if (h === 'dailyCheck' || h === 'weeklyBackup') ScriptApp.deleteTrigger(t);
+      if (h === 'dailyCheck' || h === 'weeklyBackup' || h === 'weeklyDigest') ScriptApp.deleteTrigger(t);
     });
     ScriptApp.newTrigger('dailyCheck').timeBased().atHour(8).everyDays(1).create();
     ScriptApp.newTrigger('weeklyBackup').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(2).create();
-    return ok_('ติดตั้งเรียบร้อย: แจ้งเตือนอัตโนมัติ 08:00 น. ทุกวัน (ทุกหน่วยบริการ) และสำรองข้อมูลอัตโนมัติทุกวันจันทร์ 02:00 น. (เก็บ 8 ชุดล่าสุด)');
+    ScriptApp.newTrigger('weeklyDigest').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(7).create();
+    return ok_('ติดตั้งเรียบร้อย: แจ้งเตือนอัตโนมัติ 08:00 น. ทุกวัน (ทุกหน่วยบริการ) สำรองข้อมูลอัตโนมัติทุกวันจันทร์ 02:00 น. (เก็บ 8 ชุดล่าสุด) และส่งสรุปประจำสัปดาห์ทาง LINE ทุกวันจันทร์ 07:00 น.');
   } catch (e) { return err_(e.message); }
 }
 function doTrigger(token) {
@@ -2587,7 +2663,7 @@ function doTrigger(token) {
 /* ============================ DIP BUDDY (AI Chatbot — Gemini) ============================ */
 const GEMINI_MODELS_DEFAULT = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
 const BUDDY_SYSTEM = [
-  'คุณคือ "DIP Buddy" มาสคอตผู้ช่วยของระบบ DIP Stock (Drug Inventory Platform — ระบบบริหารจัดการคลังยาและเวชภัณฑ์ของ รพ.สต.)',
+  'คุณคือ "DIP Buddy" มาสคอตผู้ช่วยของระบบ DIP Stock (Digital Inventory & Pharmaceutical Stock Management — ระบบบริหารคลังยาและเวชภัณฑ์ของ รพ.สต.)',
   'พูดกันเองแบบเป็นกันเอง สุภาพ ตอบเป็นภาษาไทย สั้น 1–4 ประโยค ถ้าคำถามกำกวมให้ถามกลับ ถ้าไม่แน่ใจให้บอกตรงๆ',
   'ช่วยได้เรื่อง: วิธีใช้เมนูในระบบ (ภาพรวม, รับเข้า, เบิกจ่าย, คงคลัง, ทะเบียนเวชภัณฑ์, รายงาน, ตั้งค่า, ผู้ใช้งาน), หลักการบริหารคลังยา (FEFO, สต๊อกขั้นต่ำ/สูงสุด, จุดสั่งเบิก, ตรวจวันหมดอายุ, การเก็บรักษา)',
   'ตัวเลขของหน่วยบริการให้ใช้จาก "ข้อมูลสรุปจากระบบ" ด้านล่างเท่านั้น และอ้างอิงเมื่อผู้ใช้ถามตัวเลข ห้ามเดาหรือแต่งตัวเลขเอง ถ้าไม่มีในข้อมูลสรุปให้แนะนำให้ดูที่เมนูที่เกี่ยวข้อง',
@@ -3101,7 +3177,7 @@ function regIssueLink_(replyToken, lineUserId, sess) {
   const link = ScriptApp.getService().getUrl() + '?page=register&t=' + token;
   return lineReply_(replyToken, [
     lineMsg_(sess ? '✅ รับข้อมูลแล้ว\nชื่อ: ' + sess.name + '\nหน่วย: ' + sess.org_name + '\nชื่อผู้ใช้: ' + sess.username + '\n\nขั้นสุดท้าย: กดปุ่มด้านล่างเพื่อตั้งรหัสผ่านและส่งคำขอ (ลิงก์ใช้ได้ 48 ชั่วโมง)'
-      : '👋 ยินดีต้อนรับสู่ DIP Stock — ระบบบริหารจัดการคลังยาและเวชภัณฑ์\nกดปุ่มด้านล่างเพื่อลงทะเบียนใช้งาน (ลิงก์ใช้ได้ 48 ชั่วโมง)'),
+      : '👋 ยินดีต้อนรับสู่ DIP Stock — Digital Inventory & Pharmaceutical Stock Management\nกดปุ่มด้านล่างเพื่อลงทะเบียนใช้งาน (ลิงก์ใช้ได้ 48 ชั่วโมง)'),
     { type:'template', altText:'ลงทะเบียนใช้งาน DIP Stock: ' + link,
       template:{ type:'buttons', text:'ตั้งรหัสผ่านและส่งคำขอลงทะเบียน',
         actions:[{ type:'uri', label:'📝 ตั้งรหัสผ่าน / ส่งคำขอ', uri: link }] } }
@@ -3198,7 +3274,7 @@ function handleLineEvent_(ev) {
         regHandleText_(ev, text, sess); return;
       }
       lineReply_(ev.replyToken, [{ type:'text',
-        text:'DIP Stock — ระบบบริหารจัดการคลังยาและเวชภัณฑ์ 💊\nพิมพ์คำสั่งได้ดังนี้\n• ลงทะเบียน — สมัครใช้งาน (หลังอนุมัติจะคุยกับ DIP Buddy ผู้ช่วย AI ได้)\n• รหัสของฉัน — รับ LINE User ID สำหรับแจ้งเตือนสต๊อก\n• (ในกลุ่ม) รหัสกลุ่ม — รับรหัสเชื่อมต่อกลุ่ม',
+        text:'DIP Stock — Digital Inventory & Pharmaceutical Stock Management 💊\nพิมพ์คำสั่งได้ดังนี้\n• ลงทะเบียน — สมัครใช้งาน (หลังอนุมัติจะคุยกับ DIP Buddy ผู้ช่วย AI ได้)\n• รหัสของฉัน — รับ LINE User ID สำหรับแจ้งเตือนสต๊อก\n• (ในกลุ่ม) รหัสกลุ่ม — รับรหัสเชื่อมต่อกลุ่ม',
         quickReply: { items: [{ type: 'action', action: { type: 'message', label: '📝 ลงทะเบียน', text: 'ลงทะเบียน' } }, { type: 'action', action: { type: 'message', label: '🆔 รหัสของฉัน', text: 'รหัสของฉัน' } }] } }]);
     }
     return;
