@@ -92,6 +92,9 @@ async function renderMedicines(){
   const {data:refs}=await supabase.from("medicine_references").select("id,reference_code,display_name,generic_name,base_unit_code").eq("is_active",true).order("display_name").limit(1000);
   add='<form id="addMedicineForm" class="inline-form"><h3>เพิ่มรายการจากทะเบียนยากลาง</h3><div class="form-grid"><label class="field">เลือกรายการยา<select name="referenceId" required><option value="">เลือกรายการ</option>'+(refs||[]).map(r=>'<option value="'+r.id+'">'+esc(r.display_name)+' ('+esc(r.reference_code)+')</option>').join("")+'</select></label>'+field("รหัสท้องถิ่น","localCode")+field("ชื่อเรียกในหน่วยบริการ","localName")+field("สต๊อกขั้นต่ำ","minStock","number","0",false,'min="0" step="0.001"')+field("สต๊อกสูงสุด","maxStock","number","",false,'min="0" step="0.001"')+'</div><button class="primary-button" type="submit">เพิ่มเข้าทะเบียนของหน่วยบริการ</button><p class="subtext">รายการยาต้องมีอยู่ในทะเบียนยากลางก่อน หากไม่พบรายการจะเพิ่มได้เมื่อผู้ดูแลระบบกลางอนุมัติ</p></form>';
  }
+ if(state.platformAdmin){
+  add+='<form id="newReferenceForm" class="inline-form"><h3>เพิ่มรายการใหม่ในทะเบียนยากลาง</h3><div class="form-grid">'+field("รหัสทะเบียนกลาง","referenceCode","text","",true)+field("ชื่อสามัญ","genericName","text","",true)+field("ชื่อแสดงผล","displayName","text","",true)+field("รูปแบบยา","dosageForm")+field("ความแรง","strength")+field("หน่วยนับหลัก","baseUnit","text","หน่วย",true)+field("หมวดหมู่","categoryCode")+field("รหัสท้องถิ่น","localCode")+field("ชื่อเรียกของหน่วยบริการ","localName")+field("สต๊อกขั้นต่ำ","minStock","number","0",false,'min="0" step="0.001"')+'</div><button class="secondary-button" type="submit">เพิ่มทะเบียนกลางและผูกกับหน่วยบริการ</button></form>';
+ }
  pageShell("ทะเบียนเวชภัณฑ์","ค้นหาและจัดการรายการยาที่หน่วยบริการใช้งาน",'<div class="panel-card"><div class="toolbar"><input id="medicineSearch" placeholder="ค้นหาชื่อยา รหัส หรือบาร์โค้ด"><span class="subtext">'+state.medicines.length+' รายการ</span></div><div id="medicineTable">'+table(["รหัส","รายการเวชภัณฑ์","หน่วย","ขั้นต่ำ","คงเหลือ","สถานะ"],rows)+'</div></div>'+add);
 }
 function stockLineRow(type){
@@ -347,7 +350,4 @@ async function printDocument(docNo){
  const w=window.open("","_blank");w.document.write(html);w.document.close();
 }
 supabase.auth.onAuthStateChange((_event,session)=>{if(!session)showAuth()});
-loadWorkspace().catch(e=>{console.error(e);showAuth()}); if(state.platformAdmin){
-  add+='<form id="newReferenceForm" class="inline-form"><h3>เพิ่มรายการใหม่ในทะเบียนยากลาง</h3><div class="form-grid">'+field("รหัสทะเบียนกลาง","referenceCode","text","",true)+field("ชื่อสามัญ","genericName","text","",true)+field("ชื่อแสดงผล","displayName","text","",true)+field("รูปแบบยา","dosageForm")+field("ความแรง","strength")+field("หน่วยนับหลัก","baseUnit","text","หน่วย",true)+field("หมวดหมู่","categoryCode")+field("รหัสท้องถิ่น","localCode")+field("ชื่อเรียกของหน่วยบริการ","localName")+field("สต๊อกขั้นต่ำ","minStock","number","0",false,\'min="0" step="0.001"\')+'</div><button class="secondary-button" type="submit">เพิ่มทะเบียนกลางและผูกกับหน่วยบริการ</button></form>';
- }
-
+loadWorkspace().catch(e=>{console.error(e);showAuth()}); 
