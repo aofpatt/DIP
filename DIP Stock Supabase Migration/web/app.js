@@ -100,10 +100,10 @@ function renderReceive(){pageShell("รับเข้าคลัง","บั�
 function renderIssue(){pageShell("เบิกจ่าย","ระบบจัดสรร Lot ตาม FEFO (หมดอายุก่อน จ่ายก่อน)",state.medicines.length?lineForm("issue"):'<div class="panel-card empty-state">ยังไม่มีทะเบียนยา กรุณาเพิ่มรายการยาก่อนเริ่มเบิกจ่าย</div>')}
 async function submitStock(type,form){
  const data=Object.fromEntries(new FormData(form));const med=state.medicines.find(m=>m.id===data.medicineId);if(!med)throw new Error("กรุณาเลือกรายการยา");
- const payload={tenant_id:state.tenant.id,document_date:data.documentDate,lines:[{medicine_id:med.id,lot_number:data.lotNumber||"NO-LOT",expiry_date:data.expiryDate||null,quantity:Number(data.quantity),unit_code:med.medicine_references?.base_unit_code||"UNIT",unit_cost:Number(data.unitCost||0)}],notes:data.notes||""};
+ const requestId=form.dataset.requestId||(form.dataset.requestId=reqId());const payload={tenant_id:state.tenant.id,document_date:data.documentDate,lines:[{medicine_id:med.id,lot_number:data.lotNumber||"NO-LOT",expiry_date:data.expiryDate||null,quantity:Number(data.quantity),unit_code:med.medicine_references?.base_unit_code||"UNIT",unit_cost:Number(data.unitCost||0)}],notes:data.notes||""};
  if(type==="receive"){payload.source_name=data.sourceName||"";payload.receiver_name=data.receiverName||""}
  else{payload.destination_name=data.destinationName||"";payload.requester_name=data.requesterName||"";payload.department=data.department||"";payload.purpose=data.purpose||""}
- const {data:result,error}=await supabase.rpc(type==="receive"?"post_stock_receipt":"post_stock_issue",type==="receive"?{p_payload:payload,p_request_id:reqId(),p_opening:false}:{p_payload:payload,p_request_id:reqId()});
+ const {data:result,error}=await supabase.rpc(type==="receive"?"post_stock_receipt":"post_stock_issue",type==="receive"?{p_payload:payload,p_request_id:requestId,p_opening:false}:{p_payload:payload,p_request_id:requestId});
  if(error)throw error;notify("บันทึกสำเร็จ เลขที่เอกสาร "+result.document_no,true);await loadMedicines();await renderPage(type==="receive"?"receive":"issue");
 }
 async function renderStock(){
