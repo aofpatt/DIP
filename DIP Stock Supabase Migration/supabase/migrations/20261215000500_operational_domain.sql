@@ -287,7 +287,7 @@ begin
   v_doc_no := private.next_stock_document_no(v_tenant,v_type,v_date);
   insert into public.stock_documents(tenant_id,document_type,document_no,document_date,source_name,receiver_name,
     notes,status,created_by,posted_at,request_id)
-  values(v_tenant,v_type,v_doc_no,v_date,v_source,nullif(btrim(p_payload->>'receiver_name'),'),
+  values(v_tenant,v_type,v_doc_no,v_date,v_source,nullif(btrim(p_payload->>'receiver_name'),''),
     nullif(btrim(p_payload->>'notes'),''),'POSTED',v_actor,now(),p_request_id) returning id into v_doc;
 
   for v_line in select value from jsonb_array_elements(p_payload->'lines') loop
@@ -396,6 +396,7 @@ declare v_tenant uuid:=(p_payload->>'tenant_id')::uuid; v_actor uuid:=auth.uid()
   v_unit text; v_no text;
 begin
   if v_actor is null or not private.has_tenant_role(v_tenant,array['UNIT_ADMIN','STAFF']) then raise exception 'FORBIDDEN'; end if;
+  if jsonb_typeof(p_payload->'lines') <> 'array' or jsonb_array_length(p_payload->'lines')=0 then raise exception 'EMPTY_LINES'; end if;
   if nullif(btrim(p_payload->>'reason'),'') is null then raise exception 'REASON_REQUIRED'; end if;
   if exists(select 1 from public.stock_approval_requests where tenant_id=v_tenant and request_id=p_request_id) then
     return (select jsonb_build_object('request_id',id,'request_no',request_no,'status',status)
@@ -547,4 +548,4 @@ grant execute on function public.approve_stock_adjustment(uuid,boolean,text) to 
 
 -- Immutable history: browser roles cannot mutate posted documents, lots or ledger rows.
 revoke insert,update,delete on public.stock_lots,public.stock_documents,public.stock_document_lines,public.stock_movements from authenticated;
-revoke update,delete on public.stock_approval_requests,public.stock_approval_lines from authenticated;
+revoke insert,update,delete on public.stock_approval_requests,public.stock_approval_lines from authenticated;
