@@ -188,3 +188,43 @@ The exact legacy SCHEMA column counts are:
 - HospitalRequests (26): id, org_id, doc_no, request_date, fiscal_year, source_org, category, requester, approver, notes, medicine_id, medicine_name, package_size, unit, stock_qty, avg_monthly, suggested_qty, request_qty, received_qty, catalog_price, hospital_price, receive_doc_nos, status, created_at, updated_at, deleted_at.
 
 These are legacy sheet headers, not a proposed SQL schema. SQL types, nullability, primary keys, uniqueness, foreign keys, indexes, enum/check constraints, and RLS remain undecided until all code paths and existing data semantics are traced.
+
+
+## Source audit checkpoint — 2026-12-15 (continued)
+
+### Files added to the migration branch
+- `docs/source-audit/01-function-inventory.md` — lexical named-function inventory and preliminary operation groups.
+- `docs/source-audit/02-frontend-api-bridge.md` — exact legacy bridge behavior, literal frontend operation names, and offline queue dynamic-dispatch risk.
+- `docs/source-audit/03-gas-dependencies.md` — GAS service occurrence counts and replacement concerns.
+
+Commits:
+- Function inventory: `42614561912dbd7fdd7a7b313c90b8e6cc6a57ce`
+- Frontend API bridge: `4cc93ff4e3d5de59bde4d756585ea9cabc9ee264`
+- GAS dependencies: `5a4178c598ed1471ad459a9c9084ca47211968f8`
+
+### Verified additional findings
+- Both exact uploaded source files are accessible in the current session runtime; no re-upload was required.
+- Backend source is 3,606 physical lines / 265,225 bytes in the current mounted attachment.
+- Frontend source is 5,372 physical lines / 527,002 bytes in the current mounted attachment.
+- Current lexical scan finds 190 named `function name(...)` declarations across all scopes. A line-anchored scan finds 68; nested declarations account for why that narrower scan is not a complete count. The previous 189 count is superseded by the current 190 lexical result, but declarations still need classification into public operations, nested helpers, and callbacks.
+- Static frontend scan finds 57 unique literal bridge operation names. Variable-based invocation is also present.
+- GAS service occurrence counts in the backend: SpreadsheetApp 12, DriveApp 2, PropertiesService 1, CacheService 3, LockService 11, ScriptApp 18, UrlFetchApp 2, HtmlService 4, ContentService 6, Utilities 33.
+- The offline queue replays persisted function names dynamically; migration requires an explicit allowlist and compatibility handling, never a generic arbitrary-function dispatcher.
+
+### Status and boundaries
+- Source audit: **in progress**, not complete.
+- SQL schema/RLS: **not designed or applied**.
+- Edge Functions: **not implemented or deployed**.
+- Frontend conversion: **not started**.
+- Cloudflare: **no project/deployment**.
+- Supabase: existing Free project remains provisioned; no application schema/data/secrets deployed.
+- GAS: **untouched**.
+
+### Next exact actions
+1. Trace each of the 57 frontend operation names to its backend function: arguments, output shape, authorization, org scope, tables read/written, errors, and side effects.
+2. Inspect all offline queue producers and confirm exact allowed operations/payload format.
+3. Trace every backend read/write path against the 15 SCHEMA collections; extract a verified data dictionary including field semantics, null/blank behavior, identifiers, and soft-delete/status behavior.
+4. Trace all GAS service call sites, scheduled triggers, LINE webhook, PDF/print/Excel generation, Drive backup behavior, and Gemini calls.
+5. Publish the complete function-to-API matrix and parity checklist. Only then propose PostgreSQL schema/RLS for review.
+6. Before the next substantial checkpoint, update this README with exact progress, tests, commit SHAs, and any blockers.
+
