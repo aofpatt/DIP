@@ -4,7 +4,7 @@ import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
 
 const supabase=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{storage:window.sessionStorage,persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
 const $=id=>document.getElementById(id);
-const state={tenant:null,profile:null,membership:null,medicines:[],page:"dashboard",report:"",reportRows:[],reportTitle:"",dateFrom:"",dateTo:""};
+const state={tenant:null,profile:null,membership:null,platformAdmin:false,medicines:[],page:"dashboard",report:"",reportRows:[],reportTitle:"",dateFrom:"",dateTo:""};
 const reports=[
 ["register","ทะเบียนรับ-จ่ายเวชภัณฑ์","ความเคลื่อนไหวทั้งหมดตามช่วงวันที่","เอกสารและทะเบียน"],
 ["issueslip","ใบเบิกเวชภัณฑ์","ค้นหาและพิมพ์ใบเบิกตามเลขที่เอกสาร","เอกสารและทะเบียน"],
@@ -41,7 +41,7 @@ async function loadWorkspace(){
  const {data:{session}}=await supabase.auth.getSession();if(!session){showAuth();return}
  const {data:membership,error}=await supabase.from("tenant_memberships").select("tenant_id,username,role,status").eq("user_id",session.user.id).eq("status","ACTIVE").limit(1).maybeSingle();
  if(error||!membership){await supabase.auth.signOut({scope:"local"});showAuth();return}
- const [{data:tenant},{data:profile}]=await Promise.all([
+ const [{data:tenant},{data:profile},{data:platformGrant}]=await Promise.all([
   supabase.from("tenants").select("id,name,unit_code,address").eq("id",membership.tenant_id).single(),
   supabase.from("user_profiles").select("full_name,position,must_change_password").eq("id",session.user.id).single()
  ]);
@@ -314,6 +314,7 @@ $("content").addEventListener("submit",async e=>{
  e.preventDefault();const f=e.target;
  try{
   if(f.id==="receiveForm"||f.id==="issueForm"){const b=f.querySelector("button[type=submit]");setBusy(b,true);await submitStock(f.id==="receiveForm"?"receive":"issue",f);return}
+  if(f.id==="newReferenceForm"){if(!state.platformAdmin)throw new Error("ไม่มีสิทธิ์จัดการทะเบียนกลาง");const d=Object.fromEntries(new FormData(f));const {data:ref,error:re}=await supabase.from("medicine_references").insert({reference_code:d.referenceCode,generic_name:d.genericName,display_name:d.displayName,dosage_form:d.dosageForm||null,strength:d.strength||null,category_code:d.categoryCode||null,base_unit_code:d.baseUnit}).select("id").single();if(re)throw re;const {error:me}=await supabase.from("tenant_medicines").insert({tenant_id:state.tenant.id,medicine_reference_id:ref.id,local_code:d.localCode||null,local_name:d.localName||null,min_stock:Number(d.minStock||0),enabled:true});if(me)throw me;notify("เพิ่มทะเบียนกลางและผูกกับหน่วยบริการแล้ว",true);return renderMedicines()}
   if(f.id==="addMedicineForm"){const d=Object.fromEntries(new FormData(f));const {error}=await supabase.from("tenant_medicines").insert({tenant_id:state.tenant.id,medicine_reference_id:d.referenceId,local_code:d.localCode||null,local_name:d.localName||null,min_stock:Number(d.minStock||0),max_stock:d.maxStock?Number(d.maxStock):null,enabled:true});if(error)throw error;notify("เพิ่มทะเบียนยาแล้ว",true);return renderMedicines()}
   if(f.id==="newUserForm"){const d=Object.fromEntries(new FormData(f));await api("manage-user",{action:"create",tenantId:state.tenant.id,...d});notify("สร้างบัญชีผู้ใช้แล้ว",true);return renderUsers()}
   if(f.id==="settingsForm"){const d=Object.fromEntries(new FormData(f));const {error:e1}=await supabase.from("tenants").update({name:d.name,address:d.address||null}).eq("id",state.tenant.id);if(e1)throw e1;const {error:e2}=await supabase.from("tenant_settings").upsert({tenant_id:state.tenant.id,head_name:d.headName||null,head_position:d.headPosition||null,officer_name:d.officerName||null,officer_position:d.officerPosition||null,near_expiry_days:Number(d.nearExpiryDays),document_prefix:d.documentPrefix});if(e2)throw e2;state.tenant.name=d.name;$("tenantName").textContent=d.name;notify("บันทึกการตั้งค่าแล้ว",true);return renderSettings()}
@@ -342,4 +343,7 @@ async function printDocument(docNo){
  const w=window.open("","_blank");w.document.write(html);w.document.close();
 }
 supabase.auth.onAuthStateChange((_event,session)=>{if(!session)showAuth()});
-loadWorkspace().catch(e=>{console.error(e);showAuth()});
+loadWorkspace().catch(e=>{console.error(e);showAuth()}); if(state.platformAdmin){
+  add+='<form id="newReferenceForm" class="inline-form"><h3>เพิ่มรายการใหม่ในทะเบียนยากลาง</h3><div class="form-grid">'+field("รหัสทะเบียนกลาง","referenceCode","text","",true)+field("ชื่อสามัญ","genericName","text","",true)+field("ชื่อแสดงผล","displayName","text","",true)+field("รูปแบบยา","dosageForm")+field("ความแรง","strength")+field("หน่วยนับหลัก","baseUnit","text","หน่วย",true)+field("หมวดหมู่","categoryCode")+field("รหัสท้องถิ่น","localCode")+field("ชื่อเรียกของหน่วยบริการ","localName")+field("สต๊อกขั้นต่ำ","minStock","number","0",false,\'min="0" step="0.001"\')+'</div><button class="secondary-button" type="submit">เพิ่มทะเบียนกลางและผูกกับหน่วยบริการ</button></form>';
+ }
+
