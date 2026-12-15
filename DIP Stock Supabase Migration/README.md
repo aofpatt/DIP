@@ -650,3 +650,81 @@ Added `docs/architecture/05-sql-v1-auth-rls-design.md` (commit: `6942edee9d40fbd
 5. Build auth + tenant onboarding + medicine catalogue vertical slice, then stock transactions.
 6. Keep Cloudflare/Supabase on free plans only. Ask before any action that may incur charges.
 7. Do not modify, disable or delete legacy GAS until the new system passes acceptance and the owner explicitly authorizes transition.
+
+
+## Implementation checkpoint — 2026-12-15 (foundation deployed)
+
+### Confirmed owner decisions in force
+- Login: service-unit code + username + password.
+- Central medicine reference catalogue + tenant-specific settings.
+- Staff may receive/issue; stock adjustments require Admin approval.
+- Moving Weighted Average valuation with actual cost retained per lot.
+- Online-only V1; LINE, DIP Buddy and offline mutation deferred.
+- Greenfield rebuild. Legacy GAS/Sheets are reference only and remain untouched.
+
+### Implemented and deployed
+- Supabase project remains the existing Free project `eqavgpzncnfdqvkgwywc`, Singapore.
+- Applied database migrations:
+  - `foundation_v1`: 11 public tables, indexes, triggers, tenant membership/RLS model, bootstrap gate and login throttling functions.
+  - `lock_valuation_columns`: browser roles cannot update average cost or valuation quantity.
+  - `lock_identity_audit_tables`: browser roles cannot update memberships, insert audit events, or read platform grants/security events.
+  - `private_rls_helpers`: moved SECURITY DEFINER authorization helpers to private schema and consolidated policies.
+- Verified after migration:
+  - 11/11 public tables have RLS enabled.
+  - 20 RLS policies exist.
+  - Authenticated cannot update `current_average_cost` or `valuation_quantity`.
+  - Authenticated cannot insert audit events or update memberships.
+  - Supabase issue checks returned no warning/critical findings at the latest check.
+- Deployed Supabase Edge Functions:
+  - `auth-login` v1 (JWT verification disabled by design for credential exchange; function performs its own credential checks).
+  - `bootstrap-owner` v1 (JWT verification disabled by design; requires a one-time bootstrap secret).
+- Added initial static web files in `web/`: `index.html`, `styles.css`, `app.js`, `config.js`. Public publishable key only; no service-role/secret key in frontend.
+- Added SQL smoke-check script and migration files in repository.
+
+### Implemented but not yet runtime-verified
+- Tenant-aware login using the internal Supabase Auth identity mapping.
+- First-owner bootstrap flow.
+- Browser session and tenant workspace.
+- Medicine catalogue read view.
+- Frontend navigation and session behavior.
+
+### Blockers / limitations (do not claim production-ready)
+1. Edge Function secrets have not been configured. Required server-side values:
+   - `SUPABASE_URL`
+   - `SUPABASE_PUBLISHABLE_KEYS` (or supported legacy anon key variable)
+   - `SUPABASE_SECRET_KEYS` (or legacy service-role variable)
+   - `LOGIN_RATE_LIMIT_SECRET`
+   - `ALLOWED_ORIGINS`
+   - `BOOTSTRAP_SECRET` (bootstrap function only)
+   The current connected Supabase toolset does not expose a secrets-management action. Do not place secrets in GitHub or frontend files.
+2. Cloudflare Pages project creation was attempted for `dip-stock` but Cloudflare API returned HTTP 500 / unknown error. No Pages project or deployment is confirmed. Cloudflare docs recommend Workers Static Assets for new static sites; decide on the deployment route after the account/API failure is resolved.
+3. No first owner, tenant, or medicine reference data has been created.
+4. Auth/RLS have not yet been tested with distinct least-privilege user sessions. SQL structural/privilege checks passed; this is not equivalent to end-to-end tenant-isolation testing.
+5. Frontend has not been browser-tested or deployed. No claim of a working production app.
+6. Current first-admin bootstrap flow and rate-limit path require a full review/test before opening to users. Bootstrap secret must be strong, one-time and rotated/removed after setup.
+
+### Repository files added
+- `supabase/migrations/20261215000100_foundation.sql`
+- `supabase/migrations/20261215000200_lock_valuation_columns.sql`
+- `supabase/migrations/20261215000300_lock_identity_audit_tables.sql`
+- `supabase/migrations/20261215000400_private_rls_helpers.sql`
+- `supabase/functions/auth-login/index.ts`
+- `supabase/functions/bootstrap-owner/index.ts`
+- `tests/sql/foundation_security_smoke.sql`
+- `web/config.js`, `web/index.html`, `web/styles.css`, `web/app.js`
+
+### Exact next actions
+1. Resolve Cloudflare Pages/Workers API provisioning failure; use the free static-assets route only. No paid service or add-on.
+2. Configure Supabase Edge Function secrets through a supported secure dashboard/CLI path; never commit them.
+3. Review and test bootstrap + login with a test tenant and least-privilege identities.
+4. Fix any runtime issues, add tenant-isolation tests, and browser-test login/workspace/catalogue.
+5. Continue stock domain migration: locations, lots, documents, immutable movements, atomic receive/issue, moving-average valuation, adjustments and approvals.
+6. Add medicine reference seed/import only from a validated source; do not import legacy test accounts, stock, PIN hashes or secrets.
+7. Keep README updated at each milestone. Do not retire or alter legacy GAS/Sheets without explicit approval.
+
+### Infrastructure and safety status
+- Supabase: Free, ACTIVE_HEALTHY; foundation deployed; no production users/data; no paid branches.
+- Cloudflare: account connected; Pages project creation failed with HTTP 500; no deployment.
+- GitHub: public repository; no secrets or private user/patient data committed.
+- Legacy GAS, spreadsheets and backups: untouched.
+- Cost: no paid resources intentionally created.
