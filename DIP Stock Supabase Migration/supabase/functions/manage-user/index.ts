@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
 
-const allowedOrigins = (Deno.env.get("ALLOWED_ORIGINS") ?? "").split(",").map(v=>v.trim()).filter(Boolean);
+const allowedOrigins = ["https://dip-stock.pages.dev", "https://1e449221.dip-stock.pages.dev"];
 const cors = (origin:string|null)=>({
   "Access-Control-Allow-Origin":origin && allowedOrigins.includes(origin)?origin:"null",
   "Access-Control-Allow-Headers":"authorization, apikey, content-type",
