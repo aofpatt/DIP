@@ -2,7 +2,7 @@
 
 **Authoritative project direction (confirmed by user, 2026-12-15): this is a greenfield rebuild, NOT a migration/re-host of the legacy application.**
 
-Status: development foundation and source analysis in progress; no application code deployed.
+Status: a test deployment is live on Cloudflare Pages and the Supabase database foundation is deployed. The application is NOT production-accepted: first-owner bootstrap and browser-level acceptance tests remain outstanding.
 The legacy GAS/Sheets application is a reference for requirements, workflows, domain rules, and feature discovery only. Build a new database model, backend, and new web UI. Do not mechanically port the old schema or preserve the old UI.
 
 ## Target architecture
@@ -784,3 +784,42 @@ Added `docs/architecture/05-sql-v1-auth-rls-design.md` (commit: `6942edee9d40fbd
 - Verified three Edge Functions are active: `auth-login` v6, `bootstrap-owner` v3, `manage-user` v3.
 - Verified no tenant or stock transactions exist yet; one hashed one-time bootstrap credential is present. Plaintext token is not stored in the database or repository.
 - Remaining release gate: owner completes one-time setup, then execute real browser tests with owner/staff accounts, tenant isolation, stock receipt/issue, approval, reports, XLSX/print, and backup/restore before declaring full production acceptance.
+
+
+## Cross-chat verification checkpoint — 2026-12-15 08:27 UTC
+
+### Live infrastructure re-checked through connected services
+- Git branch `dip-stock-supabase-migration` head: `e8131e95a1a6ee73108619e2ec12fc8e839a4962`.
+- Supabase project `eqavgpzncnfdqvkgwywc`: `ACTIVE_HEALTHY`, PostgreSQL 17.12.
+- Supabase public schema: 27 tables; all 27 report RLS enabled. Table row counts remain zero for tenant, identity, catalogue and stock data; `bootstrap_credentials` contains one row (do not expose its hash).
+- Applied database migrations: 16, through `20261215001600_consume_bootstrap_secret`.
+- Active Supabase Edge Functions: `auth-login` v6, `bootstrap-owner` v3, `manage-user` v3.
+- Supabase issue scan: 6 warning findings for authenticated execution of six public SECURITY DEFINER RPCs. The current function definitions were inspected; each has a tenant-role check (and the stock posting functions also check `auth.uid()`). This is not a substitute for authenticated-session, cross-tenant, negative-authorization and concurrency tests. Keep this as an explicit security review gate; do not dismiss the warnings.
+- Cloudflare Pages project `dip-stock` exists; stable URL `https://dip-stock.pages.dev`; production deployment `75f5f25e-3fb8-4be2-ad60-b54e19a15915` reports deploy stage `success`.
+- Deployment metadata reports commit `5121c4eb58274c91d29f3560bac0562445bff7dd`, while the migration branch head is `e8131e95a1a6ee73108619e2ec12fc8e839a4962`. Verify deployed asset provenance before the next release; do not assume these SHAs are identical.
+- Frontend config contains only the Supabase publishable key (public client key); no service-role key was found in that file.
+- Bootstrap UI accepts the one-time secret in the form or via the URL fragment `#bootstrap=...`, and removes the fragment from browser history after loading. Bootstrap requires a real unit code/name, initial username, full name, and a password of at least 12 characters.
+- No first tenant/owner has been created. Production acceptance tests have not been run.
+- Legacy GAS, Sheets and Drive backups remain untouched. No paid resource was intentionally created.
+
+### Security review observations
+- The six current Supabase warnings concern: `approve_stock_adjustment`, `create_hospital_requisition`, `post_stock_issue`, `post_stock_receipt`, `submit_stock_adjustment`, and `submit_stock_expiry`.
+- The inspected definitions enforce membership/role checks in their bodies. Before production use, test each RPC with no session, staff, unit admin, a different tenant's identity, and invalid tenant IDs; confirm no unauthorized reads or writes.
+- Review idempotency under concurrent duplicate requests, especially adjustment/expiry submission paths, before claiming retry safety.
+- No database changes were made during this verification checkpoint.
+
+### Exact next actions — resume here
+1. Owner completes the one-time first-owner bootstrap on `https://dip-stock.pages.dev` using the private one-time setup link/secret already delivered in the original conversation. If it is no longer available, stop and arrange a controlled one-time secret rotation; never paste the secret into GitHub, this README, screenshots, or public chat.
+2. After bootstrap, confirm the owner can sign in and the tenant workspace/catalogue load correctly.
+3. Create a separate least-privilege STAFF test user through the owner account; test owner/staff role boundaries and cross-tenant denial.
+4. Run browser acceptance tests for receipt, issue, FEFO, idempotent retries, adjustments and expiry approvals, hospital requisitions, report filters, print/PDF and XLSX export. Use test data only.
+5. Resolve or formally document the six SECURITY DEFINER advisor warnings after tests; run Supabase issue checks again.
+6. Verify the deployed asset source/commit SHA against the migration branch before any further production deployment.
+7. Continue implementing missing parity items and backup/restore drill. Keep all services within free quotas.
+8. Do not cut over, disable or delete GAS until written owner acceptance and explicit authorization.
+
+### Actions not taken in this checkpoint
+- No bootstrap performed; no user/tenant/data created.
+- No SQL migration or Edge Function redeployed.
+- No Cloudflare deployment changed.
+- No GAS, Sheets or Drive asset modified.
