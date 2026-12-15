@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
       p_tenant_name: tenantName,
       p_user_id: createdUserId,
       p_username: username,
-      p_full_name: fullName,
+      p_full_name: fullName,\n      p_auth_email: internalEmail,
     });
     if (finishError || !tenantId) throw new Error("BOOTSTRAP_DATABASE_FAILED");
 
