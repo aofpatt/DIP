@@ -107,3 +107,58 @@ Paste this instruction:
 
 Repository file:
 https://github.com/aofpatt/DIP/blob/dip-stock-supabase-migration/DIP%20Stock%20Supabase%20Migration/README.md
+
+
+## Continuous development and future maintenance standard
+
+This repository and this migration branch are the durable project handoff. A chat conversation is not the source of truth.
+
+### Required repository structure (create incrementally; do not invent source before audit)
+
+- `README.md`: current project status, decisions, verified checkpoint, next actions, risks, and new-chat handoff.
+- `docs/source-audit/`: source inventory, function/API map, data dictionary, behavior notes, and parity checklist.
+- `supabase/migrations/`: ordered, timestamped SQL migrations. Never rewrite an already-applied migration; add a forward migration.
+- `supabase/functions/`: Edge Functions, one clearly bounded API responsibility per function.
+- `src/`: frontend and typed API client, preserving the approved legacy UI.
+- `tests/`: authorization, tenant isolation, business rules, concurrency, idempotency, and UI/API parity tests.
+- `scripts/`: repeatable, non-destructive import, reconciliation, backup, and restore tooling.
+- `CHANGELOG.md`: user-visible changes grouped by release.
+- `docs/operations/`: deployment, secrets rotation, backup/restore, rollback, incident response, and release runbooks.
+
+### Branch and release rules
+
+1. Keep `main` as the stable production/source baseline. Continue migration work on `dip-stock-supabase-migration`; use short-lived feature branches for isolated changes when practical.
+2. Every change must be committed with a meaningful message. Never overwrite the only known-good version.
+3. Database changes must be additive/forward-only migrations with preconditions and rollback/recovery notes. Test against a disposable/test environment before production.
+4. Require source review, automated tests, security checks, and a backup checkpoint before release.
+5. Tag verified releases (for example `v1.0.0`, then semantic version increments). Record the deployed commit SHA and database migration version.
+6. Keep a deployment ledger: date, environment, commit SHA, migration version, test result, operator, and rollback target.
+7. Never store secrets, service-role keys, LINE credentials, Gemini keys, PINs, or real facility/patient data in this public repository.
+
+### Mandatory end-of-session checkpoint
+
+Before ending any substantial work session or changing chats, update this README with:
+- current milestone and exact status (planned / in progress / implemented / tested / deployed);
+- files changed and commit SHA;
+- tests run and their actual results;
+- decisions made and unresolved questions/risks;
+- exact next action, including required user action if blocked;
+- current Supabase project state and Cloudflare deployment state;
+- confirmation that legacy GAS remains untouched.
+
+A new chat must first read this README from the migration branch, inspect the current repository state and exact source files, then continue from the recorded next action. Do not rely on chat memory or an old summary when repository evidence is available.
+
+### Verified source audit checkpoint — 2026-12-15
+
+The exact two source attachments were reopened and inspected in this session:
+- `Code DIP Stock(1).txt`: 3,606 physical lines, 210,328 characters; 189 top-level named function declarations found by the current declaration scan.
+- `index DIP Stock.txt`: 5,372 physical lines, 439,127 characters; exactly 2 textual `google.script.run` occurrences, both in the server bridge `srvRaw()`.
+- The README's earlier count of 190 backend functions does not match this scan (189 declarations). This discrepancy must be reconciled by checking other declaration forms/callbacks before treating either number as final.
+- Confirmed source SCHEMA contains 15 logical collections: Organizations, Users, Medicines, Inventory, Transactions, Documents, Procurement, AuditLogs, Settings, RegistrationStates, RegistrationRequests, LineGroupCodes, NotificationLogs, ExternalSources, HospitalRequests. Exact columns must be extracted into the data dictionary and checked against every read/write path.
+- Confirmed backend references GAS services including SpreadsheetApp, DriveApp, PropertiesService, CacheService, LockService, ScriptApp, UrlFetchApp, HtmlService, ContentService, and Utilities. Each dependency needs an explicit replacement/retirement mapping.
+- Confirmed Supabase public schema is still empty at this checkpoint. No schema or application data has been deployed.
+- No Cloudflare project/deployment has been created. No credentials or production data have been migrated. GAS remains untouched.
+
+### Immediate next action
+
+Complete the source audit before designing or applying SQL: extract every SCHEMA column, trace all backend reads/writes and frontend `srv()/srvRaw()` call names, identify dynamic dispatch and background triggers, then publish a verified function-to-API matrix and data dictionary. Do not apply database changes until that review is complete.
