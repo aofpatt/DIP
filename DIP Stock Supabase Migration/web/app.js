@@ -92,20 +92,34 @@ async function renderMedicines(){
  }
  pageShell("ทะเบียนเวชภัณฑ์","ค้นหาและจัดการรายการยาที่หน่วยบริการใช้งาน",'<div class="panel-card"><div class="toolbar"><input id="medicineSearch" placeholder="ค้นหาชื่อยา รหัส หรือบาร์โค้ด"><span class="subtext">'+state.medicines.length+' รายการ</span></div><div id="medicineTable">'+table(["รหัส","รายการเวชภัณฑ์","หน่วย","ขั้นต่ำ","คงเหลือ","สถานะ"],rows)+'</div></div>'+add);
 }
-function lineForm(type){
+function stockLineRow(type){
  const meds=state.medicines.filter(m=>m.enabled);
- return '<form id="'+type+'Form" class="panel-card"><div class="form-grid">'+(type==="receive"?field("วันที่รับ","documentDate","date",today(),true):field("วันที่เบิก","documentDate","date",today(),true))+(type==="receive"?field("รับจาก / แหล่งที่มา","sourceName"):field("ผู้รับ / หน่วยงาน","destinationName"))+(type==="receive"?field("ผู้รับเข้า","receiverName"):field("ผู้เบิก","requesterName"))+(type==="issue"?field("แผนก / หน่วยงาน","department"):"")+(type==="issue"?field("วัตถุประสงค์","purpose"):"")+'</div><div class="form-grid item-line">'+selectField("รายการยา","medicineId",meds.map(m=>({value:m.id,label:m.local_name||m.medicine_references?.display_name||m.medicine_references?.generic_name})))+field("Lot / Batch","lotNumber")+field("วันหมดอายุ","expiryDate","date")+field("จำนวน","quantity","number","1",true,'min="0.001" step="0.001"')+(type==="receive"?field("ราคาต่อหน่วย","unitCost","number","0",true,'min="0" step="0.0001"'):"")+'</div><div class="form-grid">'+field("หมายเหตุ","notes")+'</div><div class="action-row"><button class="primary-button" type="submit">'+(type==="receive"?"บันทึกรับเข้าคลัง":"บันทึกเบิกจ่าย")+'</button><span class="subtext">บันทึกแล้วระบบจะออกเลขที่เอกสารและปรับยอดอัตโนมัติ</span></div></form>';
+ return '<div class="stock-line"><label class="field">รายการยา<select name="medicineId" required><option value="">เลือกรายการยา</option>'+meds.map(m=>'<option value="'+m.id+'">'+esc(m.local_name||m.medicine_references?.display_name||m.medicine_references?.generic_name)+'</option>').join("")+'</select></label>'+field("Lot / Batch","lotNumber")+field("วันหมดอายุ","expiryDate","date")+field("จำนวน","quantity","number","1",true,'min="0.001" step="0.001"')+(type==="receive"?field("ราคาต่อหน่วย","unitCost","number","0",true,'min="0" step="0.0001"'):"")+'<button type="button" class="small-button danger remove-line" data-action="remove-stock-line">ลบรายการ</button></div>';
+}
+function lineForm(type){
+ return '<form id="'+type+'Form" class="panel-card"><div class="form-grid">'+field(type==="receive"?"วันที่รับ":"วันที่เบิก","documentDate","date",today(),true)+(type==="receive"?field("รับจาก / แหล่งที่มา","sourceName"):field("ผู้รับ / หน่วยงาน","destinationName"))+(type==="receive"?field("ผู้รับเข้า","receiverName"):field("ผู้เบิก","requesterName"))+(type==="issue"?field("แผนก / หน่วยงาน","department"):"")+(type==="issue"?field("วัตถุประสงค์","purpose"):"")+'</div><div class="section-row"><h3>รายการเวชภัณฑ์</h3><button type="button" class="secondary-button" data-action="add-stock-line">＋ เพิ่มรายการ</button></div><div id="stockLines">'+stockLineRow(type)+'</div><div class="form-grid">'+field("หมายเหตุ","notes")+'</div><div class="action-row"><button class="primary-button" type="submit">'+(type==="receive"?"บันทึกรับเข้าคลัง":"บันทึกเบิกจ่าย")+'</button><span class="subtext">ระบบตรวจสอบยอดและออกเลขที่เอกสารอัตโนมัติ</span></div></form>';
 }
 function renderReceive(){pageShell("รับเข้าคลัง","บันทึกรับยาและเวชภัณฑ์ พร้อม Lot วันหมดอายุ และต้นทุนจริง",state.medicines.length?lineForm("receive"):'<div class="panel-card empty-state">ยังไม่มีทะเบียนยา กรุณาเพิ่มรายการยาก่อนเริ่มรับเข้า</div>')}
 function renderIssue(){pageShell("เบิกจ่าย","ระบบจัดสรร Lot ตาม FEFO (หมดอายุก่อน จ่ายก่อน)",state.medicines.length?lineForm("issue"):'<div class="panel-card empty-state">ยังไม่มีทะเบียนยา กรุณาเพิ่มรายการยาก่อนเริ่มเบิกจ่าย</div>')}
 async function submitStock(type,form){
- const data=Object.fromEntries(new FormData(form));const med=state.medicines.find(m=>m.id===data.medicineId);if(!med)throw new Error("กรุณาเลือกรายการยา");
- const requestId=form.dataset.requestId||(form.dataset.requestId=reqId());const payload={tenant_id:state.tenant.id,document_date:data.documentDate,lines:[{medicine_id:med.id,lot_number:data.lotNumber||"NO-LOT",expiry_date:data.expiryDate||null,quantity:Number(data.quantity),unit_code:med.medicine_references?.base_unit_code||"UNIT",unit_cost:Number(data.unitCost||0)}],notes:data.notes||""};
+ const data=Object.fromEntries(new FormData(form));const lineEls=[...form.querySelectorAll(".stock-line")];
+ if(!lineEls.length)throw new Error("กรุณาเพิ่มรายการเวชภัณฑ์");
+ const lines=lineEls.map(el=>{
+  const d=Object.fromEntries(new FormDataLine(el));const med=state.medicines.find(m=>m.id===d.medicineId);
+  if(!med)throw new Error("กรุณาเลือกรายการยาให้ครบทุกแถว");
+  const line={medicine_id:med.id,lot_number:d.lotNumber||"NO-LOT",expiry_date:d.expiryDate||null,quantity:Number(d.quantity),unit_code:med.medicine_references?.base_unit_code||"UNIT"};
+  if(type==="receive")line.unit_cost=Number(d.unitCost||0);
+  if(!Number.isFinite(line.quantity)||line.quantity<=0)throw new Error("จำนวนต้องมากกว่า 0");
+  return line;
+ });
+ const requestId=form.dataset.requestId||(form.dataset.requestId=reqId());
+ const payload={tenant_id:state.tenant.id,document_date:data.documentDate,lines,notes:data.notes||""};
  if(type==="receive"){payload.source_name=data.sourceName||"";payload.receiver_name=data.receiverName||""}
  else{payload.destination_name=data.destinationName||"";payload.requester_name=data.requesterName||"";payload.department=data.department||"";payload.purpose=data.purpose||""}
  const {data:result,error}=await supabase.rpc(type==="receive"?"post_stock_receipt":"post_stock_issue",type==="receive"?{p_payload:payload,p_request_id:requestId,p_opening:false}:{p_payload:payload,p_request_id:requestId});
  if(error)throw error;notify("บันทึกสำเร็จ เลขที่เอกสาร "+result.document_no,true);await loadMedicines();await renderPage(type==="receive"?"receive":"issue");
 }
+function FormDataLine(el){return [...el.querySelectorAll("input,select")].reduce((o,x)=>(o[x.name]=x.value,o),{})}
 async function renderStock(){
  const {data,error}=await supabase.from("v_stock_on_hand").select("*").eq("tenant_id",state.tenant.id).order("medicine_name");if(error)throw error;
  const rows=(data||[]).map(r=>'<tr><td>'+esc(r.local_code||"-")+'</td><td><strong>'+esc(r.medicine_name)+'</strong></td><td>'+esc(r.base_unit_code)+'</td><td>'+num(r.on_hand_quantity)+'</td><td>'+baht(r.current_average_cost)+'</td><td>'+baht(r.stock_value)+'</td><td>'+num(r.active_lots)+'</td><td>'+thaiDate(r.nearest_expiry)+'</td></tr>');
@@ -261,7 +275,7 @@ $("content").addEventListener("click",async e=>{
   if(a==="run-report")return await runReport();
   if(a==="print-report")return window.print();
   if(a==="export-report"||a==="export-table")return exportVisibleTable(state.reportTitle||"DIP-Stock");
-  if(a==="submit-adjustment")return await submitAdjustment();
+  if(a==="add-stock-line"){const type=state.page==="receive"?"receive":"issue";$("stockLines").insertAdjacentHTML("beforeend",stockLineRow(type));return}\n  if(a==="remove-stock-line"){if($("stockLines").querySelectorAll(".stock-line").length>1)b.closest(".stock-line").remove();return}\n  if(a==="submit-adjustment")return await submitAdjustment();
   if(a==="approve-adjustment")return await approveAdjustment(b.dataset.id);
   if(a==="deactivate-user"){if(!confirm("ยืนยันปิดบัญชีนี้?"))return;await api("manage-user",{action:"deactivate",tenantId:state.tenant.id,userId:b.dataset.id});notify("ปิดบัญชีแล้ว",true);return renderUsers()}
   if(a==="print-doc")return printDocument(b.dataset.doc);
