@@ -144,7 +144,7 @@ create or replace function public.login_source_is_limited(
   p_tenant_id uuid, p_normalized_username text, p_source_fingerprint text
 ) returns boolean
 language sql stable security definer set search_path = public, pg_temp
-as $
+as $$
   select
     (select count(*) from public.auth_security_events e
       where e.event_code = 'LOGIN_FAILED'
@@ -157,16 +157,16 @@ as $
       where e.event_code = 'LOGIN_FAILED'
         and e.source_fingerprint = p_source_fingerprint
         and e.created_at > now() - interval '15 minutes') >= 60
-$;
+$$;
 
 create or replace function public.record_login_failure(
   p_tenant_id uuid, p_normalized_username text, p_source_fingerprint text
 ) returns void
 language sql security definer set search_path = public, pg_temp
-as $
+as $$
   insert into public.auth_security_events(tenant_id, normalized_username, event_code, source_fingerprint)
   values (p_tenant_id, p_normalized_username, 'LOGIN_FAILED', p_source_fingerprint)
-$;
+$$;
 
 revoke all on function public.login_source_is_limited(uuid,text,text) from public, anon, authenticated;
 revoke all on function public.record_login_failure(uuid,text,text) from public, anon, authenticated;
@@ -175,7 +175,7 @@ grant execute on function public.record_login_failure(uuid,text,text) to service
 
 create or replace function public.set_updated_at()
 returns trigger language plpgsql set search_path = public, pg_temp
-as $$ begin new.updated_at = now(); return new; end $$;
+as $$$ begin new.updated_at = now(); return new; end $$;
 
 create trigger tenants_updated_at before update on public.tenants for each row execute function public.set_updated_at();
 create trigger user_profiles_updated_at before update on public.user_profiles for each row execute function public.set_updated_at();
@@ -186,7 +186,7 @@ create trigger stock_locations_updated_at before update on public.stock_location
 
 create or replace function public.is_tenant_member(target_tenant uuid)
 returns boolean language sql stable security definer set search_path = public, pg_temp
-as $$ select exists (
+as $$$ select exists (
   select 1 from public.tenant_memberships m
   join public.tenants t on t.id = m.tenant_id
   where m.tenant_id = target_tenant and m.user_id = auth.uid()
@@ -195,7 +195,7 @@ as $$ select exists (
 
 create or replace function public.has_tenant_role(target_tenant uuid, allowed_roles text[])
 returns boolean language sql stable security definer set search_path = public, pg_temp
-as $$ select exists (
+as $$$ select exists (
   select 1 from public.tenant_memberships m
   join public.tenants t on t.id = m.tenant_id
   where m.tenant_id = target_tenant and m.user_id = auth.uid()
@@ -204,7 +204,7 @@ as $$ select exists (
 
 create or replace function public.has_platform_grant(required_grant text)
 returns boolean language sql stable security definer set search_path = public, pg_temp
-as $$ select exists (
+as $$$ select exists (
   select 1 from public.platform_grants g
   where g.user_id = auth.uid() and g.grant_code = required_grant
 ) $$;
@@ -267,7 +267,7 @@ alter table public.bootstrap_state enable row level security;
 
 create or replace function public.claim_initial_bootstrap()
 returns boolean language plpgsql security definer set search_path = public, pg_temp
-as $$
+as $$$
 declare inserted_id smallint;
 begin
   insert into public.bootstrap_state(id, status) values (1, 'IN_PROGRESS')
@@ -277,12 +277,12 @@ end $$;
 
 create or replace function public.release_initial_bootstrap()
 returns void language sql security definer set search_path = public, pg_temp
-as $$ delete from public.bootstrap_state where id = 1 and status = 'IN_PROGRESS' $$;
+as $$$ delete from public.bootstrap_state where id = 1 and status = 'IN_PROGRESS' $$;
 
 create or replace function public.complete_initial_bootstrap(
   p_unit_code text, p_tenant_name text, p_user_id uuid, p_username text, p_full_name text
 ) returns uuid language plpgsql security definer set search_path = public, pg_temp
-as $$
+as $$$
 declare tenant_id uuid;
 begin
   if not exists (select 1 from public.bootstrap_state where id = 1 and status = 'IN_PROGRESS') then
