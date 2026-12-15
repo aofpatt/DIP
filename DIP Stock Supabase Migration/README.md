@@ -1,7 +1,9 @@
-# DIP Stock — Supabase Migration
+# DIP Stock — New System Development
 
-Status: infrastructure bootstrap completed; application migration not yet deployed.
-Target: remove Google Apps Script, Google Sheets, and google.script.run from the production system.
+**Authoritative project direction (confirmed by user, 2026-12-15): this is a greenfield rebuild, NOT a migration/re-host of the legacy application.**
+
+Status: development foundation and source analysis in progress; no application code deployed.
+The legacy GAS/Sheets application is a reference for requirements, workflows, domain rules, and feature discovery only. Build a new database model, backend, and new web UI. Do not mechanically port the old schema or preserve the old UI.
 
 ## Target architecture
 
@@ -422,3 +424,50 @@ This is a static comparison to the exact files supplied in this conversation, no
 
 ### Next exact action
 Continue tracing the 57 frontend API operations and their full backend behavior, then draft the normalized SQL schema/RLS from the confirmed source contract and validated data. Keep workbook-only test residue quarantined.
+
+
+## Authoritative scope decision — greenfield rebuild (2026-12-15)
+
+The user clarified the intended work:
+
+> Build a new DIP Stock system. The existing system has not been used operationally; the supplied legacy files are for reference when creating a new system with a new database and a new website/UI. This is not a request to migrate the old system as-is.
+
+This section supersedes earlier migration wording wherever it conflicts.
+
+### What the legacy files are for
+- `Code DIP Stock(1).txt` and `index DIP Stock.txt` are the latest source files supplied in this chat and are the reference baseline.
+- Read them to discover required workflows, business rules, roles, validations, reports, integrations, and useful feature behavior.
+- Re-evaluate and improve the data model, API boundaries, security, and UX for the new system.
+- Do not treat legacy Google Sheets headers or the old DOM/CSS/layout as mandatory specifications.
+
+### New system scope
+- New PostgreSQL schema designed around the actual domain and workflows, not a one-to-one copy of Sheets.
+- New web application UI/UX; old UI is reference material only.
+- New backend/API using Supabase Edge Functions and transactional database operations.
+- Cloudflare-hosted web frontend, subject to free-tier-only constraints.
+- Preserve important business capabilities after confirming them from the supplied source; improve known security and reliability weaknesses.
+
+### Data strategy
+- The old application has not entered operational use; the user confirmed Inventory and Transactions are genuinely empty and only limited exploratory testing was performed.
+- No operational stock history or transaction ledger needs to be migrated.
+- Do not bulk-import the workbook as a production migration. Treat it as a reference/test snapshot.
+- Seed only approved reference/master data (for example, service units and medicine catalog) after cleanup and validation.
+- Do not reuse legacy PIN hashes or import API secrets. Establish fresh credentials and secret configuration for the new system.
+- Keep any test/orphan records quarantined or discard them only after an explicit disposition decision.
+- Design a controlled opening-stock entry workflow for the new system's first operational day; do not fabricate opening balances.
+
+### Superseded assumptions
+- “Preserve the existing UI exactly” is no longer a requirement.
+- “Migrate all legacy data” is no longer a requirement.
+- “Reproduce the old 15-sheet schema” is no longer a requirement.
+- Legacy GAS/Sheets remain untouched and can stay available as a reference until the new system is accepted. No cutover or deletion work is implied by this rebuild.
+
+### Development principles
+1. Finish source-based feature and business-rule discovery, then define the new product requirements and domain model.
+2. Design the new UX and architecture before implementing the application.
+3. Implement in vertical slices with acceptance criteria and tests.
+4. Use free plans only; ask before any action that may create charges.
+5. Never claim a feature is complete until implemented and verified.
+
+### Current exact next action
+Complete a structured requirements extraction from the supplied backend/frontend sources: feature catalogue, user journeys, business rules, roles/permissions, entities/relationships, integrations, reports, and operational requirements. Then produce a new-system product specification and domain model for review before writing production schema or application code.
