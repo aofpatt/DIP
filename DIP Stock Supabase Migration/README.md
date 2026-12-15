@@ -162,3 +162,29 @@ The exact two source attachments were reopened and inspected in this session:
 ### Immediate next action
 
 Complete the source audit before designing or applying SQL: extract every SCHEMA column, trace all backend reads/writes and frontend `srv()/srvRaw()` call names, identify dynamic dispatch and background triggers, then publish a verified function-to-API matrix and data dictionary. Do not apply database changes until that review is complete.
+
+
+### Source audit — API bridge and exact schema extraction (continued 2026-12-15)
+
+The frontend bridge has three call wrappers: `srvRaw(fn)`, `srv(fn)`, and `srvT(fn, ms)`. `srv()` prepends the session token. The frontend's statically discoverable call set contains 58 names, including a generic `fn` parameter; this is not yet a complete endpoint inventory because calls can be dynamically dispatched.
+
+A critical dynamic path was confirmed: the offline transaction queue persists a function name in each queued item and later calls `srvT(it.fn, 90000, it.payload)`. Therefore, migration must preserve an explicit allowlisted mapping for queued receive/issue/adjust operations and a safe migration/expiry strategy for old browser-local queued payloads. Do not implement a generic arbitrary-function HTTP dispatcher.
+
+The exact legacy SCHEMA column counts are:
+- Organizations (18): org_id, org_code, org_name, org_address, head_name, head_position, officer_name, officer_position, near_expiry_days, notify_low, notify_near, notify_exp, line_token, line_userid, line_group_id, status, created_at, deleted_at.
+- Users (15): id, org_id, username, full_name, position, duty, role, pin_hash, status, created_at, last_login, deleted_at, line_user_id, email, phone.
+- Medicines (17): id, org_id, type, medicine_name, category, medicine_type, package_size, unit, min_stock, max_stock, price_per_unit, barcode, medicine_code, note, transaction_date, status, deleted_at.
+- Inventory (20): id, org_id, type, medicine_id, medicine_name, barcode, lot_number, expiry_date, receive_date, quantity, received_qty, price_per_unit, unit, source_org, receiver, delivery_note, receive_no, transaction_date, status, deleted_at.
+- Transactions (21): id, org_id, type, action, medicine_id, medicine_name, quantity, unit, lot_number, expiry_date, staff_name, dept, price_per_unit, total_value, remark, doc_no, ref_id, transaction_date, status, deleted_at, request_id.
+- Documents (9): id, org_id, type, doc_name, file_url, category, transaction_date, status, deleted_at.
+- Procurement (9): id, org_id, type, fiscal_year, medicine_id, plan_data_json, transaction_date, status, deleted_at.
+- AuditLogs (12): id, ts, org_id, user_id, user_name, role, action, module, record_id, before_json, after_json, source.
+- Settings (3): org_id, key, value.
+- RegistrationStates (6): token, line_user_id, line_display_name, created_at, used, used_at.
+- RegistrationRequests (14): id, line_user_id, line_display_name, full_name, position, org_id, duty, username, pin_hash, status, requested_at, decided_at, decided_by, note.
+- LineGroupCodes (6): code, group_id, created_at, claimed, claimed_org_id, claimed_at.
+- NotificationLogs (9): id, ts, org_id, level, title, message, module, link_page, read.
+- ExternalSources (6): id, org_id, name, status, created_at, deleted_at.
+- HospitalRequests (26): id, org_id, doc_no, request_date, fiscal_year, source_org, category, requester, approver, notes, medicine_id, medicine_name, package_size, unit, stock_qty, avg_monthly, suggested_qty, request_qty, received_qty, catalog_price, hospital_price, receive_doc_nos, status, created_at, updated_at, deleted_at.
+
+These are legacy sheet headers, not a proposed SQL schema. SQL types, nullability, primary keys, uniqueness, foreign keys, indexes, enum/check constraints, and RLS remain undecided until all code paths and existing data semantics are traced.
