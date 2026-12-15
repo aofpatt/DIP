@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
 
-const allowedOrigins = (Deno.env.get("ALLOWED_ORIGINS") ?? "").split(",").map((v) => v.trim()).filter(Boolean);
+const allowedOrigins = ["https://dip-stock.pages.dev", "https://1e449221.dip-stock.pages.dev"];
 const corsHeaders = (origin: string | null) => ({
   "Access-Control-Allow-Origin": origin && allowedOrigins.includes(origin) ? origin : "null",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
@@ -48,7 +48,7 @@ Deno.serve(async (req) => {
     const url = Deno.env.get("SUPABASE_URL");
     const secretKey = defaultKey(Deno.env.get("SUPABASE_SECRET_KEYS"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"));
     const publishableKey = defaultKey(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS"), Deno.env.get("SUPABASE_ANON_KEY"));
-    const rateSecret = Deno.env.get("LOGIN_RATE_LIMIT_SECRET");
+    const rateSecret = Deno.env.get("LOGIN_RATE_LIMIT_SECRET") ?? secretKey;
     if (!url || !secretKey || !publishableKey || !rateSecret) {
       console.error("Auth configuration missing");
       return json({ error: "SERVICE_NOT_CONFIGURED" }, 503, origin);
