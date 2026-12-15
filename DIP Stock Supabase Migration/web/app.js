@@ -129,7 +129,7 @@ async function renderStock(){
 async function renderExpiry(){
  const {data,error}=await tenantQuery("stock_lots","id,tenant_medicine_id,lot_number,expiry_date,on_hand_quantity,actual_unit_cost,status,stock_locations(name)").gt("on_hand_quantity",0).order("expiry_date",{ascending:true,nullsFirst:false});if(error)throw error;
  const rows=(data||[]).map(l=>{const m=state.medicines.find(x=>x.id===l.tenant_medicine_id);const d=l.expiry_date?Math.ceil((new Date(l.expiry_date+"T00:00:00")-new Date(today()+"T00:00:00"))/86400000):null;return '<tr><td>'+esc(m?.local_name||m?.medicine_references?.display_name||"-")+'</td><td>'+esc(l.lot_number)+'</td><td>'+thaiDate(l.expiry_date)+'</td><td>'+num(l.on_hand_quantity)+'</td><td>'+esc(l.stock_locations?.name||"คลังหลัก")+'</td><td>'+(d===null?"ไม่ระบุ":d<0?'<span class="state-danger">หมดอายุ '+Math.abs(d)+' วัน</span>':d<=90?'<span class="state-warn">อีก '+d+' วัน</span>':'ปกติ')+'</td></tr>'});
- pageShell("Lot และวันหมดอายุ","ตรวจสอบล็อตสินค้าและจัดการความเสี่ยงก่อนหมดอายุ",'<div class="panel-card"><div class="toolbar"><input id="expirySearch" placeholder="ค้นหายา / Lot"><span class="subtext">'+(data||[]).length+' Lot</span></div><div id="expiryTable">'+table(["รายการ","Lot","วันหมดอายุ","คงเหลือ","คลัง","สถานะ"],rows)+'</div></div>');
+ pageShell("Lot และวันหมดอายุ","ตรวจสอบล็อตสินค้าและจัดการความเสี่ยงก่อนหมดอายุ",'<div class="panel-card"><div class="toolbar"><input id="expirySearch" placeholder="ค้นหายา / Lot"><span class="subtext">'+(data||[]).length+' Lot</span></div><div id="expiryTable">'+table(["รายการ","Lot","วันหมดอายุ","คงเหลือ","คลัง","สถานะ","ดำเนินการ"],rows)+'</div></div>');
 }
 async function renderCount(){
  const [{data:pending},{data:lots}]=await Promise.all([tenantQuery("stock_approval_requests","id,request_no,reason,status,requested_by,created_at").eq("status","PENDING").order("created_at",{ascending:false}),tenantQuery("stock_lots","id,tenant_medicine_id,lot_number,on_hand_quantity,expiry_date").gt("on_hand_quantity",0)]);
@@ -143,6 +143,15 @@ async function submitAdjustment(){
  if(lot.error)throw lot.error;const med=state.medicines.find(m=>m.id===lot.data.tenant_medicine_id);
  const payload={tenant_id:state.tenant.id,reason:d.reason,lines:[{medicine_id:lot.data.tenant_medicine_id,lot_id:d.lotId,counted_quantity:Number(d.countedQuantity),unit_code:med?.medicine_references?.base_unit_code||"UNIT"}]};
  const {data,error}=await supabase.rpc("submit_stock_adjustment",{p_payload:payload,p_request_id:reqId()});if(error)throw error;notify("ส่งคำขอแล้ว "+data.request_no,true);await renderCount();
+}
+async function submitExpiryWriteoff(lotId){
+ const {data:lot,error}=await supabase.from("stock_lots").select("id,tenant_medicine_id,lot_number,expiry_date,on_hand_quantity").eq("id",lotId).single();
+ if(error)throw error;if(!lot.expiry_date||lot.expiry_date>=today())throw new Error("Lot นี้ยังไม่หมดอายุ");
+ if(!confirm("ยืนยันส่งคำขอตัดจำหน่าย Lot "+lot.lot_number+" จำนวน "+num(lot.on_hand_quantity)+" หน่วย เพื่อรอผู้ดูแลอนุมัติ?"))return;
+ const med=state.medicines.find(m=>m.id===lot.tenant_medicine_id);
+ const payload={tenant_id:state.tenant.id,reason:"ตัดจำหน่ายเวชภัณฑ์หมดอายุ Lot "+lot.lot_number,lines:[{lot_id:lot.id,quantity:Number(lot.on_hand_quantity),unit_code:med?.medicine_references?.base_unit_code||"UNIT"}]};
+ const {data,error:rpcError}=await supabase.rpc("submit_stock_expiry",{p_payload:payload,p_request_id:reqId()});if(rpcError)throw rpcError;
+ notify("ส่งคำขอตัดหมดอายุแล้ว "+data.request_no,true);await renderExpiry();
 }
 async function approveAdjustment(id){
  const {data,error}=await supabase.rpc("approve_stock_adjustment",{p_request_id:id,p_approve:true,p_note:"ตรวจสอบยอดแล้ว"});if(error)throw error;notify("อนุมัติและปรับยอดแล้ว "+data.document_no,true);await renderCount();
@@ -296,7 +305,7 @@ $("content").addEventListener("click",async e=>{
   if(a==="export-report"||a==="export-table")return exportVisibleTable(state.reportTitle||"DIP-Stock");
   if(a==="add-stock-line"){const type=state.page==="receive"?"receive":"issue";$("stockLines").insertAdjacentHTML("beforeend",stockLineRow(type));return}
   if(a==="opening-stock"){if(!isAdmin())throw new Error("เฉพาะผู้ดูแลหน่วยบริการเท่านั้น");const form=$("receiveForm");form.dataset.opening="true";await submitStock("receive",form);return}\n  if(a==="remove-stock-line"){if($("stockLines").querySelectorAll(".stock-line").length>1)b.closest(".stock-line").remove();return}\n  if(a==="submit-adjustment")return await submitAdjustment();
-  if(a==="approve-adjustment")return await approveAdjustment(b.dataset.id);
+  if(a==="approve-adjustment")return await approveAdjustment(b.dataset.id);\n  if(a==="request-expiry-writeoff")return await submitExpiryWriteoff(b.dataset.id);
   if(a==="deactivate-user"){if(!confirm("ยืนยันปิดบัญชีนี้?"))return;await api("manage-user",{action:"deactivate",tenantId:state.tenant.id,userId:b.dataset.id});notify("ปิดบัญชีแล้ว",true);return renderUsers()}
   if(a==="print-doc")return printDocument(b.dataset.doc);
  }catch(err){notify(err.message||"ดำเนินการไม่สำเร็จ")}
