@@ -543,3 +543,38 @@ The draft includes product principles, actors, proposed sitemap, detailed screen
 5. Implement the first vertical slice (auth + tenant onboarding + medicine catalogue) with tests, then stock transactions.
 6. Keep all infrastructure on verified free tiers. Ask before any action that could incur a charge.
 7. Keep GAS live and untouched. Do not disable, delete, or replace it until the new system passes acceptance and the user explicitly authorizes any transition.
+
+
+## Domain model checkpoint — 2026-12-15
+
+Added `docs/architecture/03-greenfield-domain-model.md` (commit: `67a4b5c97fa48e35816363a0ca5a11574db5644a`).
+
+The proposal separates:
+- platform identities, tenant memberships, and platform grants;
+- global medicine references and tenant catalogue configuration;
+- stock locations, lots, documents, document lines, immutable movements, and idempotency;
+- count sessions and adjustment approvals;
+- requisitions and procurement plans;
+- document sequences, private files, audit/export events;
+- settings, notifications, LINE/webhook events, scheduled jobs, AI usage, backups, and health events.
+
+It includes conceptual ERD, movement taxonomy, core stock invariants, RLS boundaries, index/constraint candidates, open decisions, and explicit schema v1 non-goals. It is a design proposal only. No SQL migration has been written or applied.
+
+### Current milestone/status
+- Source-derived feature catalogue: **implemented as discovery documentation**.
+- Frontend navigation/report discovery: **inspected**.
+- Greenfield product/UX: **drafted**.
+- Normalized domain model/ERD: **drafted; not approved**.
+- Permission matrix: **proposed; owner policy choices remain**.
+- SQL/RLS: **not implemented or applied**.
+- Edge Functions/frontend: **not implemented**.
+- Supabase Free project remains provisioned and empty; Cloudflare remains unprovisioned.
+- No paid resources created; legacy GAS remains untouched.
+
+### Next actions — resume here
+1. Create a decision register with recommended defaults, required owner choices, and safe deferrals.
+2. Refine the ERD and permission policy based on those decisions.
+3. Prepare SQL migration v1 and RLS/RPC design for review; do not apply before review.
+4. Build auth + tenant onboarding + medicine catalogue as the first tested vertical slice.
+5. Continue to use free-tier services only; ask before any action that may incur charges.
+6. Keep legacy GAS live and untouched until new-system acceptance and explicit owner authorization.
