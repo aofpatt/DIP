@@ -405,3 +405,20 @@ The user confirmed that the live `Inventory` and `Transactions` sheets are genui
 
 ### Next exact action
 Continue source tracing for the extra sheets and schema drift, then resolve identity/settings/test-record policies before preparing the first SQL migration. Do not ask for another stock export; the user has confirmed the stock sheets are intentionally empty.
+
+
+## Workbook schema-drift trace checkpoint — 2026-12-15
+
+Added `docs/operations/18-workbook-schema-drift-trace.md` (commit: 5b88433a768327f29e1436dc8f5592476b2da937). Compared the 18-sheet workbook against the exact supplied Code.gs `SCHEMA` and frontend/backend source using static exact-name searches.
+
+### Verified findings
+- `HospitalRequestItems`, `Staff`, and `Org` are workbook-only sheets; no exact-name references were found in the supplied Code.gs or index.html.
+- `initial_stock`, `image_base64`, and the extra HospitalRequests columns `request_type`, `destination`, and `remark` are workbook-only relative to the supplied Code.gs SCHEMA; no exact-name references were found in the supplied application source.
+- `HospitalRequestItems` has one orphan test row; the other two extra sheets are empty.
+- The supplied Code.gs uses a flat HospitalRequests data model. Do not model the new database around the workbook-only HospitalRequestItems sheet without a newer authoritative source version or explicit product decision.
+
+### Decision boundary
+This is a static comparison to the exact files supplied in this conversation, not a runtime test or proof about unpublished/newer deployed code. Confirm that these files are the authoritative deployed version before freezing the schema. No SQL, Supabase data, Cloudflare deployment, or GAS changes were made.
+
+### Next exact action
+Continue tracing the 57 frontend API operations and their full backend behavior, then draft the normalized SQL schema/RLS from the confirmed source contract and validated data. Keep workbook-only test residue quarantined.
